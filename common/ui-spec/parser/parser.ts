@@ -46,7 +46,7 @@ export interface Spec {
   description?: string
   contentState: { variables: { id: string; name: string; initialization: string; changeType?: ChangeType }[] }
   backends: Record<string, Backend>
-  pages: Record<string, Described & { elements: Element[] }>
+  pages: Record<string, Described & { pageName: string; elements: Element[] }>
   relationships: Edge[]
 }
 
@@ -198,7 +198,7 @@ class Parser {
         this.advance()
         const name = this.identifier()
         this.unique(spec.pages, name)
-        spec.pages = { ...spec.pages, [name]: { ...documentation, elements: this.elements() } }
+        spec.pages = { ...spec.pages, [name]: { pageName: name, ...documentation, elements: this.elements() } }
       } else {
         this.fail('Expected content_state, backend, or page')
       }

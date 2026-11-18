@@ -61,7 +61,7 @@ test('container statuses derive from child changes and hidden unchanged content 
       hidden: { methods: { orphan: { signature: 'orphan(): void', changeType: 'unchanged' } } },
     },
     pages: {
-      active: { elements: [
+      active: { pageName: 'active', elements: [
         { id: 'group', kind: 'container', elements: [
           { id: 'changed', kind: 'button', changeType: 'added' },
           { id: 'context', kind: 'text', changeType: 'unchanged' },
@@ -69,7 +69,7 @@ test('container statuses derive from child changes and hidden unchanged content 
         ] },
         { id: 'empty', kind: 'container', elements: [{ id: 'orphan_nested', kind: 'text', changeType: 'unchanged' }] },
       ] },
-      hidden: { elements: [{ id: 'orphan', kind: 'button', changeType: 'unchanged' }] },
+      hidden: { pageName: 'hidden', elements: [{ id: 'orphan', kind: 'button', changeType: 'unchanged' }] },
     },
     relationships: [
       { kind: 'dataflow', from: 'e:active/changed', to: 'e:active/context' },
@@ -102,7 +102,7 @@ test('nested container status derives from its leaves up to the page', () => {
     id: 'nested',
     contentState: { variables: [] },
     backends: {},
-    pages: { home: { elements: [{ id: 'outer', kind: 'container', elements: [
+    pages: { home: { pageName: 'home', elements: [{ id: 'outer', kind: 'container', elements: [
       { id: 'inner', kind: 'container', elements: [{ id: 'new', kind: 'text', changeType: 'added' }] },
     ] }] } },
     relationships: [],

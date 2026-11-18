@@ -65,8 +65,9 @@
     "page": {
       "description": "A page. Its change status is derived from its elements.",
       "type": "object",
-      "required": ["elements"],
+      "required": ["pageName", "elements"],
       "properties": {
+        "pageName": { "description": "The declared page name, also used as its key in pages.", "type": "string", "minLength": 1 },
         "description": { "type": "string" },
         "elements": {
           "type": "array",
