@@ -16,14 +16,6 @@ const claudeFrontmatter = {
     "  - Bash(node ai-coding-toolkit/common/sys-dataflow/*)",
   ],
   "impl-design": designFrontmatter,
-  "refactor-design": [
-    ...designFrontmatter,
-    "  - Bash(node ai-coding-toolkit/refactor-design/generate/*)",
-  ],
-  "user-journey-dataflow": [
-    "allowed-tools:",
-    "  - Bash(node ai-coding-toolkit/common/sys-dataflow/*)",
-  ],
   "ui-design": [
     "allowed-tools:",
     "  - Bash(node ai-coding-toolkit/common/ui-spec/parser/parse-spec.ts *)",
@@ -40,7 +32,7 @@ const claudeFrontmatter = {
 export async function installClaudeSkills(repoDirectory, toolkitDirectory, toolNames) {
   for (const toolName of toolNames) {
     const sourceSkillDirectory =
-      toolName === "feature-design" || toolName === "impl-design" || toolName === "refactor-design" || toolName === "user-journey-dataflow" || toolName === "ui-design"
+      toolName === "feature-design" || toolName === "impl-design" || toolName === "ui-design"
         ? path.join(toolkitDirectory, toolName)
         : path.join(toolkitDirectory, toolName === "feature-redesign" ? "feature-design" : toolName, "skills", toolName);
     const installedSkillDirectory = path.join(repoDirectory, ".claude", "skills", toolName);

@@ -1,4 +1,4 @@
-import type { ChangeType, Spec } from '../../parser/parser.ts'
+import type { ChangeType, ContentItem, Spec } from '../../parser/parser.ts'
 import { elementId, methodId, pageId } from '../../parser/ids.ts'
 export { splitStatements } from '../../parser/relationships.ts'
 
@@ -33,8 +33,8 @@ export interface ElementNode {
   description?: string
   onClick?: string
   url?: string
-  content?: string
-  reads?: string[]
+  content?: ContentItem[] | string
+  derived_content?: ContentItem[]
   changeType?: ChangeType
 }
 
@@ -118,7 +118,7 @@ export function deriveModel(spec: Spec): Model {
   const walk = (page: string, list: SpecElement[], parent: string | null): string[] => list.map((element) => {
     const node: ElementNode = {
       type: 'element', id: elementId(page, element.id), name: element.id, kind: element.kind, io: element.io, page, parent, children: [],
-      description: element.description, onClick: element.on_click, url: element.url, content: element.content, reads: element.reads,
+      description: element.description, onClick: element.on_click, url: element.url, content: element.content, derived_content: element.derived_content,
       changeType: element.kind === 'container' ? undefined : element.changeType,
     }
     elements.push(node)

@@ -1,6 +1,6 @@
 import { splitStatements, type Backend, type Edge, type GraphNode, type Model } from './model.ts'
 import type { DrawEdge } from './edges.ts'
-import type { ChangeType } from '../../parser/parser.ts'
+import type { ChangeType, ContentItem } from '../../parser/parser.ts'
 
 /**
  * Inspector panel (mockup). Shows only spec fields the graph does not already draw, using the
@@ -32,6 +32,10 @@ function header(eyebrow: string, title: string, detail?: string, changeType?: Ch
 const prose = (text: string | undefined) =>
   text ? `<p class="entry-copy">${esc(text)}</p>` : '<p class="empty-copy">No description in the spec.</p>'
 const code = (text: string) => `<pre class="pseudo-code">${esc(text)}</pre>`
+
+const contentCode = (model: Model, items: ContentItem[]) => code(items.map((item) =>
+  item.kind === 'literal' ? JSON.stringify(item.value) : model.nodes.get(item.stateId)?.name ?? item.stateId,
+).join(', '))
 
 /** Node badge as the graph draws it. */
 export function nodeBadge(node: GraphNode): string {
@@ -73,8 +77,12 @@ export function renderNode(model: Model, node: GraphNode): string {
     case 'element': {
       const path = qualifiedName(model, node.id).split(' › ').slice(0, -1).join(' › ')
       let body = section('Description', prose(node.description))
-      const content = node.content?.trim()
-      if (node.kind === 'text' && content && !model.state.some((s) => s.name === content)) body += section('Content', code(content))
+      if (Array.isArray(node.content)) {
+        body += section('Content', contentCode(model, node.content))
+      } else if (node.kind === 'text' && node.content?.trim()) {
+        body += section('Content', code(node.content.trim()))
+      }
+      if (node.derived_content) body += section('Derived content', contentCode(model, node.derived_content))
       if (node.kind === 'link' && node.url) body += section('URL', `<a class="url-copy" href="${esc(node.url)}" target="_blank" rel="noopener">${esc(node.url)}</a>`)
       // One statement per line; the text is the spec's own, not interpreted.
       if (node.onClick) body += section('on_click', code(splitStatements(node.onClick).map((s) => `${s};`).join('\n')))

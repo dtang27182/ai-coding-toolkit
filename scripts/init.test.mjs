@@ -36,10 +36,8 @@ test("reports missing toolkit dependencies before modifying the target", async (
     [repoDirectory],
     [repoDirectory, "--tool", "feature-design"],
     [repoDirectory, "--tool", "impl-design"],
-    [repoDirectory, "--tool", "refactor-design"],
     [repoDirectory, "--tool", "enrich-diff"],
     [repoDirectory, "--tool", "advanced-diff-viewer"],
-    [repoDirectory, "--tool", "user-journey-dataflow"],
     [repoDirectory, "--tool", "ui-design"],
   ]) {
     const result = install(argumentsList, sourceDirectory);
@@ -54,7 +52,7 @@ test("reports missing toolkit dependencies before modifying the target", async (
 
 test("copies skills and scripts that work after the source checkout is removed", async (t) => {
   const sourceDirectory = await createRepository(t);
-  for (const directoryName of ["scripts", "adapters", "feature-design", "impl-design", "refactor-design", "enrich-diff", "advanced-diff-viewer", "user-journey-dataflow", "ui-design", "common", "node_modules"]) {
+  for (const directoryName of ["scripts", "adapters", "feature-design", "impl-design", "enrich-diff", "advanced-diff-viewer", "ui-design", "common", "node_modules"]) {
     await cp(path.join(toolkitDirectory, directoryName), path.join(sourceDirectory, directoryName), {
       recursive: true,
       dereference: true,
@@ -69,7 +67,7 @@ test("copies skills and scripts that work after the source checkout is removed",
   }
   await rm(sourceDirectory, { recursive: true });
 
-  for (const toolName of ["feature-design", "impl-design", "refactor-design", "ui-design"]) {
+  for (const toolName of ["feature-design", "impl-design", "ui-design"]) {
     const skillPath = path.join(repoDirectory, ".agents", "skills", toolName, "SKILL.md");
     assert.equal((await lstat(path.dirname(skillPath))).isSymbolicLink(), false);
     assert.equal(
@@ -81,7 +79,7 @@ test("copies skills and scripts that work after the source checkout is removed",
     await readFile(path.join(repoDirectory, ".agents", "skills", "enrich-diff", "SKILL.md"), "utf8"),
     await readFile(path.join(toolkitDirectory, "enrich-diff", "skills", "enrich-diff", "SKILL.md"), "utf8")
   );
-  for (const directoryName of ["feature-design", "impl-design", "refactor-design", "enrich-diff", "advanced-diff-viewer", "user-journey-dataflow", "ui-design", "common", "node_modules"]) {
+  for (const directoryName of ["feature-design", "impl-design", "enrich-diff", "advanced-diff-viewer", "ui-design", "common", "node_modules"]) {
     assert.equal(
       (await lstat(path.join(repoDirectory, "ai-coding-toolkit", directoryName))).isSymbolicLink(),
       false
@@ -92,7 +90,6 @@ test("copies skills and scripts that work after the source checkout is removed",
     "hld-visualizer": "node ai-coding-toolkit/node_modules/vite/bin/vite.js ai-coding-toolkit/common/hld/visualizer",
     "diff-visualizer": "node ai-coding-toolkit/node_modules/vite/bin/vite.js ai-coding-toolkit/enrich-diff/visualizer",
     "adv-diff": "node ai-coding-toolkit/node_modules/vite/bin/vite.js ai-coding-toolkit/advanced-diff-viewer/visualizer",
-    "user-journey-dataflow-viewer": "node ai-coding-toolkit/node_modules/vite/bin/vite.js ai-coding-toolkit/user-journey-dataflow/visualizer",
     "parse-ui-spec": "node ai-coding-toolkit/common/ui-spec/parser/parse-spec.ts",
     "ui-spec-viewer": "node ai-coding-toolkit/node_modules/vite/bin/vite.js ai-coding-toolkit/common/ui-spec/viewer",
     "ui-spec-viewer:build": "node ai-coding-toolkit/node_modules/vite/bin/vite.js build ai-coding-toolkit/common/ui-spec/viewer",
@@ -108,7 +105,7 @@ test("copies skills and scripts that work after the source checkout is removed",
     ["common/hld/visualizer", "HLD Dataflow Visualizer"],
     ["enrich-diff/visualizer", "Enriched Diff Visualizer"],
     ["advanced-diff-viewer/visualizer", "Advanced Diff Viewer"],
-    ["user-journey-dataflow/visualizer", "User Journey Dataflow"],
+    ["common/ui-spec/viewer", "UI Spec Viewer"],
   ]) {
     await rm(path.join(repoDirectory, "ai-coding-toolkit", visualizerPath, "dist"), {
       recursive: true,
@@ -239,42 +236,6 @@ test("installs impl-design independently and writes an implementation-only manif
   });
 });
 
-test("installs user-journey-dataflow independently with its viewer", async (t) => {
-  const repoDirectory = await createRepository(t);
-  await writeFile(path.join(repoDirectory, "package.json"), '{"scripts":{"test":"existing"}}\n');
-
-  const result = install([repoDirectory, "--tool", "user-journey-dataflow", "--agent", "codex,claude"]);
-  assert.equal(result.status, 0, result.stderr);
-  const sourceSkill = await readFile(path.join(toolkitDirectory, "user-journey-dataflow/SKILL.md"), "utf8");
-  assert.equal(await readFile(path.join(repoDirectory, ".agents/skills/user-journey-dataflow/SKILL.md"), "utf8"), sourceSkill);
-  assert.match(await readFile(path.join(repoDirectory, ".claude/skills/user-journey-dataflow/SKILL.md"), "utf8"), /Bash\(node ai-coding-toolkit\/common\/sys-dataflow\/\*\)/);
-  assert.deepEqual(JSON.parse(await readFile(path.join(repoDirectory, "package.json"), "utf8")).scripts, {
-    test: "existing",
-    "user-journey-dataflow-viewer": "node ai-coding-toolkit/node_modules/vite/bin/vite.js ai-coding-toolkit/user-journey-dataflow/visualizer",
-  });
-  assert.equal((await lstat(path.join(repoDirectory, "docs/plans/features/user-journey-dataflow"))).isDirectory(), true);
-  await assert.rejects(lstat(path.join(repoDirectory, "ai-coding-toolkit/feature-design")), { code: "ENOENT" });
-
-  const dataflow = JSON.parse(await readFile(path.join(repoDirectory, "ai-coding-toolkit/common/sys-dataflow/sys-dataflow.example.json"), "utf8"));
-  dataflow.stage = "inspect-code";
-  const outputPath = path.join(repoDirectory, "docs/plans/features/user-journey-dataflow/example.sys-dataflow.json");
-  await writeFile(outputPath, JSON.stringify(dataflow));
-  const validation = spawnSync(process.execPath, [
-    "ai-coding-toolkit/common/sys-dataflow/validate-sys-dataflow.mjs", outputPath,
-  ], { cwd: repoDirectory, encoding: "utf8" });
-  assert.equal(validation.status, 0, validation.stderr);
-
-  const visualizerBuild = spawnSync(process.execPath, [
-    "ai-coding-toolkit/node_modules/vite/bin/vite.js", "build", "ai-coding-toolkit/user-journey-dataflow/visualizer",
-  ], { cwd: repoDirectory, encoding: "utf8" });
-  assert.equal(visualizerBuild.status, 0, visualizerBuild.stderr);
-  assert.equal((await lstat(path.join(repoDirectory, "ai-coding-toolkit/user-journey-dataflow/visualizer/dist/index.html"))).isFile(), true);
-
-  const enrichInstall = install([repoDirectory, "--tool", "enrich-diff"]);
-  assert.equal(enrichInstall.status, 0, enrichInstall.stderr);
-  assert.equal((await lstat(path.join(repoDirectory, "ai-coding-toolkit/common/sys-dataflow/sys-dataflow.schema.json"))).isFile(), true);
-});
-
 test("installs ui-design with its parser, viewer, and VS Code extension", async (t) => {
   const repoDirectory = await createRepository(t);
   await writeFile(path.join(repoDirectory, "package.json"), '{"scripts":{"test":"existing"}}\n');
@@ -304,53 +265,6 @@ test("installs ui-design with its parser, viewer, and VS Code extension", async 
   assert.equal(build.status, 0, build.stderr);
   assert.equal((await lstat(path.join(repoDirectory, "ai-coding-toolkit/common/ui-spec/viewer/dist/index.html"))).isFile(), true);
   assert.equal((await lstat(path.join(repoDirectory, "ai-coding-toolkit/common/ui-spec/vscode-extension/syntaxes/ui-dsl.tmLanguage.json"))).isFile(), true);
-});
-
-test("installs refactor-design independently for Codex and Claude", async (t) => {
-  const repoDirectory = await createRepository(t);
-  await writeFile(path.join(repoDirectory, "package.json"), '{"scripts":{"test":"existing"}}\n');
-  const result = install([repoDirectory, "--tool", "refactor-design", "--agent", "codex,claude", "--output-dir", "docs/plans/refactors"]);
-  assert.equal(result.status, 0, result.stderr);
-
-  const sourceSkill = await readFile(path.join(toolkitDirectory, "refactor-design/SKILL.md"), "utf8");
-  assert.equal(await readFile(path.join(repoDirectory, ".agents/skills/refactor-design/SKILL.md"), "utf8"), sourceSkill);
-  const claudeSkill = await readFile(path.join(repoDirectory, ".claude/skills/refactor-design/SKILL.md"), "utf8");
-  const frontmatterEnd = sourceSkill.indexOf("\n---\n");
-  assert.ok(claudeSkill.startsWith(sourceSkill.slice(0, frontmatterEnd)));
-  assert.ok(claudeSkill.endsWith(sourceSkill.slice(frontmatterEnd)));
-  assert.match(claudeSkill, /\n {2}- Bash\(node ai-coding-toolkit\/common\/hld\/generate\/\*\)\n/);
-  assert.match(claudeSkill, /\n {2}- Bash\(node ai-coding-toolkit\/common\/impl-dataflow\/\*\)\n/);
-  assert.match(claudeSkill, /\n {2}- Bash\(node ai-coding-toolkit\/refactor-design\/generate\/\*\)\n/);
-  assert.doesNotMatch(claudeSkill, /\n {2}- Bash\(node ai-coding-toolkit\/common\/sys-dataflow\/\*\)\n/);
-  for (const relativePath of [
-    "refactor-design/define/define-requirements.md",
-    "refactor-design/define/high-level-requirements-template.md",
-    "refactor-design/generate/gen-design.md",
-    "refactor-design/generate/gen-impl-dataflow.md",
-    "common/hld/generate/hld-doc-template.md",
-  ]) {
-    assert.equal(
-      await readFile(path.join(repoDirectory, "ai-coding-toolkit", relativePath), "utf8"),
-      await readFile(path.join(toolkitDirectory, relativePath), "utf8")
-    );
-  }
-  assert.deepEqual(JSON.parse(await readFile(path.join(repoDirectory, "ai-coding-toolkit/config.json"), "utf8")), {
-    outputDirectory: "docs/plans/refactors",
-  });
-  assert.equal((await lstat(path.join(repoDirectory, "docs/plans/refactors"))).isDirectory(), true);
-  const visualizerBuild = spawnSync(process.execPath, [
-    "ai-coding-toolkit/node_modules/vite/bin/vite.js",
-    "build",
-    "ai-coding-toolkit/common/hld/visualizer",
-  ], { cwd: repoDirectory, encoding: "utf8" });
-  assert.equal(visualizerBuild.status, 0, visualizerBuild.stderr);
-  assert.deepEqual(JSON.parse(await readFile(path.join(repoDirectory, "package.json"), "utf8")).scripts, {
-    test: "existing",
-    "hld-visualizer": "node ai-coding-toolkit/node_modules/vite/bin/vite.js ai-coding-toolkit/common/hld/visualizer",
-  });
-  for (const toolName of ["feature-design", "enrich-diff", "advanced-diff-viewer"]) {
-    await assert.rejects(lstat(path.join(repoDirectory, "ai-coding-toolkit", toolName)), { code: "ENOENT" });
-  }
 });
 
 test("installs enrich-diff without the system dataflow", async (t) => {
@@ -613,6 +527,11 @@ test("rejects missing targets and invalid arguments", async (t) => {
     [repoDirectory, "--unknown"],
   ]) {
     assert.notEqual(install(argumentsList).status, 0, JSON.stringify(argumentsList));
+  }
+  for (const toolName of ["refactor-design", "user-journey-dataflow"]) {
+    const result = install([repoDirectory, "--tool", toolName]);
+    assert.equal(result.status, 1);
+    assert.equal(result.stderr.trim(), `Unsupported tool: ${toolName}`);
   }
   await assert.rejects(realpath(path.join(repoDirectory, ".agents")), { code: "ENOENT" });
   await assert.rejects(realpath(path.join(repoDirectory, ".claude")), { code: "ENOENT" });

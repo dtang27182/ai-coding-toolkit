@@ -21,7 +21,7 @@
       }
     },
     {
-      "match": "\\b(url|content|reads)\\b(?=\\s)",
+      "match": "\\b(url|content|derived_content)\\b(?=\\s)",
       "name": "keyword.other.property.ui-dsl"
     },
     {

@@ -28,6 +28,31 @@ test('parsed JSON contains state nodes and every relationship layer', () => {
   assert.ok(spec.relationships.some((edge) => edge.kind === 'dataflow' && edge.from === 'e:chat_page/send' && edge.to === 's:chat_transcript'))
 })
 
+test('direct and derived content preserve ordered literals and state references', () => {
+  const spec = parseSpec(`app example {
+    page home {
+      button status { content "mode", mode, ""; }
+      custom summary { derived_content '<strong>', status_text, "</strong>"; }
+    }
+    content_state { mode = 'on'; status_text = 'Ready'; }
+  }`)
+  const [status, summary] = spec.pages.home.elements
+  assert.deepEqual(status.content, [
+    { kind: 'literal', value: 'mode' },
+    { kind: 'state', stateId: spec.contentState.variables[0].id },
+    { kind: 'literal', value: '' },
+  ])
+  assert.deepEqual(summary.derived_content, [
+    { kind: 'literal', value: '<strong>' },
+    { kind: 'state', stateId: spec.contentState.variables[1].id },
+    { kind: 'literal', value: '</strong>' },
+  ])
+  assert.deepEqual(spec.relationships, [
+    { kind: 'dataflow', from: spec.contentState.variables[0].id, to: 'e:home/status' },
+    { kind: 'dataflow', from: spec.contentState.variables[1].id, to: 'e:home/summary' },
+  ])
+})
+
 test('schema accepts change types on leaves and edges, but not containers', () => {
   const schema = JSON.parse(readFileSync(new URL('../common/ui-spec/ui-spec.schema.json', import.meta.url), 'utf8'))
   const validate = new Ajv2020().compile(schema)
@@ -94,7 +119,7 @@ test('embedded code preserves strings, regexes, templates, nested blocks, and co
 
 test('doc comments attach to declarations and backend signatures keep nested type syntax', () => {
   const spec = parseSpec(`app example {
-    content_state {}
+    content_state { first = 1; second = 2; }
     /** Storage API. */
     backend storage {
       /** Return a record. */
@@ -106,7 +131,7 @@ test('doc comments attach to declarations and backend signatures keep nested typ
          * Render both values.
          * Keep them readable.
          */
-        custom summary { reads first, second; }
+        custom summary { derived_content first, second; }
         // An ordinary comment does not become documentation.
         text_field input;
       }
@@ -122,7 +147,10 @@ test('doc comments attach to declarations and backend signatures keep nested typ
     },
   })
   assert.deepEqual(spec.pages.home.elements[0].elements, [
-    { id: 'summary', kind: 'custom', io: 'input_output', description: 'Render both values.\nKeep them readable.', reads: ['first', 'second'] },
+    {
+      id: 'summary', kind: 'custom', io: 'input_output', description: 'Render both values.\nKeep them readable.',
+      derived_content: spec.contentState.variables.map(({ id }) => ({ kind: 'state', stateId: id })),
+    },
     { id: 'input', kind: 'text_field', io: 'input' },
   ])
 })
@@ -163,6 +191,8 @@ test('invalid syntax and duplicate declarations report source locations', () => 
     ['app example { content_state {} page home { button go { on_click { let x = ; } } } }', /Unexpected token/],
     ['app example { content_state {} page home { mystery item; } }', /Unknown element kind/],
     ['app example { content_state {} page home { button go { unknown value; } } }', /Unknown element property/],
+    ['app example { content_state {} page home { text label { content missing; } } }', /Unknown Content State variable 'missing'/],
+    ['app example { content_state {} page home { text label { derived_content "label",; } } }', /Expected a string literal or Content State variable/],
     ['app example { content_state {} page "home" {} }', /unquoted identifier/],
     ['app example { content_state {} backend api { call(value: ): void; } }', /Unexpected token/],
     ['app example { content_state {} backend api { call(): void } }', /after backend method signature/],

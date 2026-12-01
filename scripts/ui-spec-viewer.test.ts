@@ -275,6 +275,15 @@ test('inspector shows change types on nodes, backends, and edges when present', 
   assert.doesNotMatch(renderEdge(model, single), /class="change-chip"/)
 })
 
+test('inspector distinguishes direct and derived content', () => {
+  const help = renderNode(model, model.nodes.get('e:chat_page/help')!)
+  assert.match(help, /<span>Content<\/span>.*&quot;Help&quot;/)
+  const provider = renderNode(model, model.nodes.get('e:chat_page/signed_in_provider')!)
+  assert.match(provider, /<span>Content<\/span>.*>authenticated_provider<\/pre>/)
+  const transcript = renderNode(model, model.nodes.get('e:chat_page/transcript')!)
+  assert.match(transcript, /<span>Derived content<\/span>.*>chat_transcript<\/pre>/)
+})
+
 test('inspector shows the full on_click of elements that have one', () => {
   const html = renderNode(model, model.nodes.get('e:chat_page/send')!)
   assert.match(html, /on_click/)

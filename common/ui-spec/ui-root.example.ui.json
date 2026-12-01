@@ -118,13 +118,24 @@
               "id": "help",
               "kind": "link",
               "io": "input_output",
-              "url": "https://www.openworkbookai.org/help"
+              "url": "https://www.openworkbookai.org/help",
+              "content": [
+                {
+                  "kind": "literal",
+                  "value": "Help"
+                }
+              ]
             },
             {
               "id": "signed_in_provider",
               "kind": "text",
               "io": "output",
-              "content": "authenticated_provider"
+              "content": [
+                {
+                  "kind": "state",
+                  "stateId": "s:authenticated_provider"
+                }
+              ]
             },
             {
               "id": "sign_out",
@@ -145,8 +156,11 @@
           "kind": "custom",
           "description": "Display the conversation in order, distinguish user and assistant messages, and keep new messages in view.",
           "io": "input_output",
-          "reads": [
-            "chat_transcript"
+          "derived_content": [
+            {
+              "kind": "state",
+              "stateId": "s:chat_transcript"
+            }
           ]
         },
         {

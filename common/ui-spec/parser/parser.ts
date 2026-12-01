@@ -13,14 +13,15 @@ interface Documented extends Described {
 
 export type ChangeType = 'added' | 'modified' | 'deleted' | 'unchanged'
 export type ElementIo = 'input' | 'output' | 'input_output'
+export type ContentItem = { kind: 'literal'; value: string } | { kind: 'state'; stateId: string }
 
 interface ElementBase extends Described {
   id: string
   io?: ElementIo
   on_click?: string
   url?: string
-  content?: string
-  reads?: string[]
+  content?: ContentItem[]
+  derived_content?: ContentItem[]
 }
 
 interface ContainerElement extends ElementBase {
@@ -81,6 +82,7 @@ class Parser {
   private scanner: Scanner
   private token = SyntaxKind.Unknown
   private documentation: Described = {}
+  private contentStateReferences = new Map<string, number>()
 
   constructor(source: string) {
     this.source = source
@@ -122,6 +124,27 @@ class Parser {
     const name = this.scanner.getTokenText()
     this.advance()
     return name
+  }
+
+  private contentItems(): ContentItem[] {
+    const items: ContentItem[] = []
+    do {
+      if (this.token === SyntaxKind.StringLiteral && !this.scanner.isUnterminated()) {
+        items.push({ kind: 'literal', value: this.scanner.getTokenValue() })
+        this.advance()
+      } else if (this.token === SyntaxKind.Identifier) {
+        const position = this.scanner.getTokenStart()
+        const name = this.identifier()
+        this.contentStateReferences.set(name, position)
+        items.push({ kind: 'state', stateId: stateId(name) })
+      } else {
+        this.fail('Expected a string literal or Content State variable')
+      }
+      if (!this.at(',')) break
+      this.advance()
+    } while (true)
+    this.expect(';')
+    return items
   }
 
   private unique(object: object, name: string) {
@@ -206,6 +229,10 @@ class Parser {
     this.expect('}')
     if (this.token !== SyntaxKind.EndOfFile) this.fail('Unexpected content after app')
     if (!hasContentState) this.fail('Expected one content_state block')
+    const stateNames = new Set(spec.contentState.variables.map((variable) => variable.name))
+    for (const [name, position] of this.contentStateReferences) {
+      if (!stateNames.has(name)) this.fail(`Unknown Content State variable '${name}'`, position)
+    }
     return spec
   }
 
@@ -288,16 +315,8 @@ class Parser {
           element.url = this.scanner.getTokenValue()
           this.advance()
           this.expect(';')
-        } else if (property === 'content') {
-          element.content = this.identifier()
-          this.expect(';')
-        } else if (property === 'reads') {
-          element.reads = [this.identifier()]
-          while (this.at(',')) {
-            this.advance()
-            element.reads.push(this.identifier())
-          }
-          this.expect(';')
+        } else if (property === 'content' || property === 'derived_content') {
+          element[property] = this.contentItems()
         } else {
           this.fail(`Unknown element property '${property}'`)
         }

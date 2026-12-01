@@ -46,9 +46,9 @@ export function populateRelationships(spec: Spec): Spec {
       if (element.kind === 'link' && element.url) {
         add({ kind: 'nav', from, to: externalId(element.url) })
       }
-      for (const read of element.reads ?? []) if (stateNames.has(read)) add({ kind: 'dataflow', from: stateId(read), to: from })
-      const content = element.content?.trim()
-      if (element.kind === 'text' && content && stateNames.has(content)) add({ kind: 'dataflow', from: stateId(content), to: from })
+      for (const item of [...(element.content ?? []), ...(element.derived_content ?? [])]) {
+        if (item.kind === 'state') add({ kind: 'dataflow', from: item.stateId, to: from })
+      }
     }
   }
 

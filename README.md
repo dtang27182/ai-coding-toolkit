@@ -14,28 +14,16 @@ npm run install:all -- /path/to/code-repo
 
 Run `npm install` in this toolkit checkout before using any installer command; the installer copies its `node_modules` into the target repository. If an earlier attempt stopped with a missing `node_modules` error, install the dependencies and rerun the same installer command to finish the installation.
 
-The default installer installs `feature-design` (including `feature-redesign`), `impl-design`, `refactor-design`, `enrich-diff`, `user-journey-dataflow`, and `ui-design` for Codex, along with the Advanced Diff Viewer (`adv-diff`). To install only the feature design skills, run:
+The default installer installs `feature-design` (including `feature-redesign`), `impl-design`, `enrich-diff`, and `ui-design` for Codex, along with the Advanced Diff Viewer (`adv-diff`). To install only the feature design skills, run:
 
 ```sh
 npm run install:feature-design -- /path/to/code-repo
-```
-
-To install only the `$refactor-design` skill, run:
-
-```sh
-npm run install:refactor-design -- /path/to/code-repo
 ```
 
 To install only the `$enrich-diff` skill, run:
 
 ```sh
 npm run install:enrich-diff -- /path/to/code-repo
-```
-
-To install only the `$user-journey-dataflow` skill and its viewer, run:
-
-```sh
-npm run install:user-journey-dataflow -- /path/to/code-repo
 ```
 
 To install the Advanced Diff Viewer independently, run:
@@ -52,9 +40,9 @@ npm run adv-diff
 
 The viewer generates `adv-diff/enriched-patch.json` automatically from current staged, unstaged, deleted, and untracked changes against `HEAD`. It updates as files change and provides a Refresh button. The generated enriched patch and, in installed repositories, the copied `ai-coding-toolkit` runtime and the output directory configured in `ai-coding-toolkit/config.json` are excluded from the comparison and do not trigger refreshes. You can open or drag in another enriched patch from the viewer.
 
-The design skills are invoked as `$feature-design`, `$impl-design`, `$refactor-design`, and `$ui-design`.
+The design skills are invoked as `$feature-design`, `$impl-design`, and `$ui-design`.
 
-Skills install for Codex by default. To install them for Claude Code, where they are invoked as `/feature-design`, `/impl-design`, `/refactor-design`, `/enrich-diff`, and `/ui-design`, pass `--agent claude`, or `--agent codex,claude` for both:
+Skills install for Codex by default. To install them for Claude Code, where they are invoked as `/feature-design`, `/impl-design`, `/enrich-diff`, and `/ui-design`, pass `--agent claude`, or `--agent codex,claude` for both:
 
 ```sh
 npm run install:all -- /path/to/code-repo --agent claude
@@ -89,6 +77,8 @@ npm run ui-spec-viewer
 
 The parser includes content-state variables and `nav`, `dataflow`, and `methodCall` relationships in the JSON. The viewer reads those relationships from the file.
 
+Use `content "Signed in as ", authenticated_provider;` for values an element displays directly. Use `derived_content chat_transcript;` for inputs to stateless display logic. Both declarations accept comma-separated lists with quoted strings and bare Content State variable names.
+
 The viewer opens the bundled example by default and accepts another `.ui.json` through its Open spec control or by dropping the file onto the canvas. Build the viewer with `npm run ui-spec-viewer:build`. The UI DSL syntax extension source is in `common/ui-spec/vscode-extension/`; see its README to try or package it for VS Code. Installing the toolkit does not install a VS Code extension.
 
 ## Generate a High-Level Design
@@ -116,24 +106,6 @@ The final artifacts are ready for human review; application implementation is a 
 Use `$feature-redesign` with an existing HLD whose Design Guidelines and Requirements are filled out to start directly at design generation. It regenerates the Design section, both dataflows, and manifest, overwriting existing design output while preserving the guidelines and requirements. It installs alongside `feature-design` for Codex and Claude Code, where it is invoked as `/feature-redesign`.
 
 The shared dataflow validation scripts remain available independently. Run `npm run hld-visualizer` to view an HLD's dataflows. Feature designs have System Dataflow and Implementation Dataflow views; implementation and refactoring designs have only the Implementation Dataflow view. The visualizer loads the newest HLD manifest under the configured output directory. You can open or drag in another HLD manifest. Referenced dataflows refresh when they change; manifests chosen with a browser file handle refresh too.
-
-## Map an Existing User Journey
-
-Use `$user-journey-dataflow` with a user journey described in chat to trace its implemented path through the current codebase. It writes one `<slug>.sys-dataflow.json` under `<outputDirectory>/user-journey-dataflow/`, without running the feature design workflow. Open the newest diagram from this skill with:
-
-```sh
-npm run user-journey-dataflow-viewer
-```
-
-## Design a Refactoring
-
-Use `$refactor-design` to plan structural changes to existing code, preserving externally observable behavior except for explicitly permitted changes. Its High Level Requirements are organized into Desired Code Structure and Scope. Refactoring Goal sits under Desired Code Structure; behavior preservation, permitted changes, and explicit exclusions sit under Scope. The skill asks for approval of the high-level and detailed requirements before generating the design.
-
-```text
-Use $refactor-design to separate parsing from storage in the import workflow while preserving its behavior.
-```
-
-The skill uses the shared HLD template, confirmation workflow, quality guidance, manifest writer, and visualizer. Its own requirements template and implementation dataflow instructions guide the refactoring. It produces an HLD, Detailed Requirements, Implementation Dataflow, and manifest under a slug chosen for the refactoring. The HLD and manifest omit System Dataflow. Application implementation follows human design review.
 
 ## Enrich the Current Diff
 

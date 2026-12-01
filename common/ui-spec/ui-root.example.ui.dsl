@@ -80,6 +80,7 @@ app ui_root {
     container settings {
       link help {
         url "https://www.openworkbookai.org/help";
+        content "Help";
       }
 
       text signed_in_provider {
@@ -104,7 +105,7 @@ app ui_root {
 
     /** Display the conversation in order, distinguish user and assistant messages, and keep new messages in view. */
     custom transcript {
-      reads chat_transcript;
+      derived_content chat_transcript;
     }
 
     text_area message;

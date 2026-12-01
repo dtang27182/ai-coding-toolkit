@@ -112,14 +112,42 @@
         },
         "on_click": { "type": "string" },
         "url": { "type": "string" },
-        "content": { "type": "string", "minLength": 1 },
-        "reads": {
+        "content": {
+          "description": "An ordered list of string literals or Content State references whose values the element displays directly.",
           "type": "array",
           "minItems": 1,
-          "items": { "type": "string", "minLength": 1 }
+          "items": { "$ref": "#/$defs/contentItem" }
+        },
+        "derived_content": {
+          "description": "An ordered list of string literals or Content State references that the element uses as inputs to stateless logic that derives what it displays.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/contentItem" }
         }
       },
       "unevaluatedProperties": false
+    },
+    "contentItem": {
+      "oneOf": [
+        {
+          "type": "object",
+          "required": ["kind", "value"],
+          "properties": {
+            "kind": { "const": "literal" },
+            "value": { "type": "string" }
+          },
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "required": ["kind", "stateId"],
+          "properties": {
+            "kind": { "const": "state" },
+            "stateId": { "description": "The ID of a declared Content State variable.", "type": "string", "minLength": 1 }
+          },
+          "additionalProperties": false
+        }
+      ]
     },
     "backend": {
       "description": "A backend API. Its change status is derived from its methods.",
