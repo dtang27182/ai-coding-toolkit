@@ -14,6 +14,10 @@
 
 [Proposed UI DSL](<feature>.new.ui.dsl)
 
+### UI Mockup Reference
+
+[UI mockup](<mockup-path-or-url>)
+
 ### Planned Changes
 
 [UI Diff JSON](<feature>.diff.ui.json)
