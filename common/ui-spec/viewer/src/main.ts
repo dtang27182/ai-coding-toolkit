@@ -190,9 +190,10 @@ function render() {
   renderPagesButton()
   const model = view.visible
   const backends = model.backends.filter((backend) => backend.methods.length > 0)
-  const pages = view.layers.nav ? model.pages : model.pages.filter((page) => view.layers.dataflow && model.edges.some((edge) =>
-    (edge.kind === 'dataflow' || edge.kind === 'methodCall') &&
-    (pageOf(model, edge.from) === page.name || pageOf(model, edge.to) === page.name)))
+  const pages = view.layers.nav ? model.pages : model.pages.filter((page) => view.layers.dataflow
+    ? model.edges.some((edge) => (edge.kind === 'dataflow' || edge.kind === 'methodCall') &&
+      (pageOf(model, edge.from) === page.name || pageOf(model, edge.to) === page.name))
+    : page.changeType !== undefined && page.changeType !== 'unchanged')
   const columns: string[][] = []
   for (const page of pages) (columns[model.columns.get(page.name)!] ??= []).push(page.name)
   graph.innerHTML = `<svg class="graph-svg" aria-hidden="true"></svg>
