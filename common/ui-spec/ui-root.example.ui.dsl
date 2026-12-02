@@ -103,9 +103,15 @@ app ui_root {
       }
     }
 
+    text message_count {
+      derived_content "Messages: ", chat_transcript.length;
+    }
+
     /** Display the conversation in order, distinguish user and assistant messages, and keep new messages in view. */
-    custom transcript {
-      derived_content chat_transcript;
+    for entry in chat_transcript {
+      custom transcript {
+        derived_content entry.role, entry.content;
+      }
     }
 
     text_area message;

@@ -7,6 +7,14 @@
     { "include": "#content-state" },
     { "include": "#on-click" },
     {
+      "match": "\\b(for)\\s+([A-Za-z_$][\\w$]*)\\s+(in)\\b",
+      "captures": {
+        "1": { "name": "keyword.control.ui-dsl" },
+        "2": { "name": "variable.other.ui-dsl" },
+        "3": { "name": "keyword.control.ui-dsl" }
+      }
+    },
+    {
       "match": "\\b(app|backend|page)\\b(\\s+)([A-Za-z_$][\\w$]*)",
       "captures": {
         "1": { "name": "keyword.declaration.ui-dsl" },

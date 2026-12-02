@@ -62,12 +62,12 @@ test('container statuses derive from child changes and hidden unchanged content 
     },
     pages: {
       active: { pageName: 'active', elements: [
-        { id: 'group', kind: 'container', elements: [
+        { id: 'group', kind: 'container', children: [
           { id: 'changed', kind: 'button', changeType: 'added' },
           { id: 'context', kind: 'text', changeType: 'unchanged' },
           { id: 'orphan', kind: 'button', changeType: 'unchanged' },
         ] },
-        { id: 'empty', kind: 'container', elements: [{ id: 'orphan_nested', kind: 'text', changeType: 'unchanged' }] },
+        { id: 'empty', kind: 'container', children: [{ id: 'orphan_nested', kind: 'text', changeType: 'unchanged' }] },
       ] },
       hidden: { pageName: 'hidden', elements: [{ id: 'orphan', kind: 'button', changeType: 'unchanged' }] },
     },
@@ -102,8 +102,8 @@ test('nested container status derives from its leaves up to the page', () => {
     id: 'nested',
     contentState: { variables: [] },
     backends: {},
-    pages: { home: { pageName: 'home', elements: [{ id: 'outer', kind: 'container', elements: [
-      { id: 'inner', kind: 'container', elements: [{ id: 'new', kind: 'text', changeType: 'added' }] },
+    pages: { home: { pageName: 'home', elements: [{ id: 'outer', kind: 'container', children: [
+      { id: 'inner', kind: 'container', children: [{ id: 'new', kind: 'text', changeType: 'added' }] },
     ] }] } },
     relationships: [],
   }
@@ -111,6 +111,31 @@ test('nested container status derives from its leaves up to the page', () => {
   assert.deepEqual(full.elements.map((element) => element.changeType), ['added', 'added', 'added'])
   assert.equal(full.pages[0].changeType, 'added')
   assert.deepEqual(visibleModel(full, false).elements.map((element) => element.name), ['outer', 'inner', 'new'])
+})
+
+test('viewer groups repeated elements and displays their state and item paths', () => {
+  const full = deriveModel({
+    id: 'revisions',
+    contentState: { variables: [{ id: 's:snapshot', name: 'snapshot', initialization: 'snapshot = getSnapshot();' }] },
+    backends: {},
+    pages: { history: { pageName: 'history', elements: [
+      { id: 'current', kind: 'text', changeType: 'unchanged' },
+      { kind: 'for', loopVariable: 'point', collection: { kind: 'state', root: 's:snapshot', path: ['restorePoints'] }, children: [
+        { id: 'acceptanceTime', kind: 'text', changeType: 'added', derived_content: [
+          { kind: 'loopVariable', root: 'point', path: ['acceptedAt'] },
+          { kind: 'state', root: 's:snapshot', path: ['time', 'zone'] },
+        ] },
+      ] },
+    ] } },
+    relationships: [{ kind: 'dataflow', from: 's:snapshot', to: 'e:history/acceptanceTime' }],
+  })
+  const visible = visibleModel(full, false)
+  assert.deepEqual(visible.elements.map((element) => element.name), ['for point in snapshot.restorePoints', 'acceptanceTime'])
+  const [loop, label] = visible.elements
+  assert.deepEqual(loop.children, [label.id])
+  assert.equal(loop.changeType, 'added')
+  assert.equal(qualifiedName(visible, label.id), 'history › for point in snapshot.restorePoints › acceptanceTime')
+  assert.match(renderNode(visible, label), /point\.acceptedAt, snapshot\.time\.zone/)
 })
 
 test('keeps a method call distinct from its return dataflow', () => {
@@ -281,7 +306,9 @@ test('inspector distinguishes direct and derived content', () => {
   const provider = renderNode(model, model.nodes.get('e:chat_page/signed_in_provider')!)
   assert.match(provider, /<span>Content<\/span>.*>authenticated_provider<\/pre>/)
   const transcript = renderNode(model, model.nodes.get('e:chat_page/transcript')!)
-  assert.match(transcript, /<span>Derived content<\/span>.*>chat_transcript<\/pre>/)
+  assert.match(transcript, /<span>Derived content<\/span>.*>entry\.role, entry\.content<\/pre>/)
+  const count = renderNode(model, model.nodes.get('e:chat_page/message_count')!)
+  assert.match(count, /<span>Derived content<\/span>.*chat_transcript\.length<\/pre>/)
 })
 
 test('inspector shows the full on_click of elements that have one', () => {
@@ -296,9 +323,9 @@ test('inspector names both ends of single and merged edges', () => {
   const edges = drawableEdges(model, new Set(['open_router_sign_in']))
   const merged = drawableEdges(model, new Set(['chat_page'])).find((e) => e.kind === 'dataflow' && [e.from, e.to].includes('p:chat_page') && [e.from, e.to].includes('s:chat_transcript'))!
   const mergedHtml = renderEdge(model, merged)
-  assert.match(mergedHtml, /3 edges/)
+  assert.match(mergedHtml, /4 edges/)
   assert.match(mergedHtml, /chat_page › clear_chat/)
-  assert.match(mergedHtml, /chat_page › transcript/)
+  assert.match(mergedHtml, /chat_page › for entry in chat_transcript › transcript/)
   const single = edges.find((e) => e.members.length === 1 && e.kind === 'methodCall' && e.to === 'm:chat_manager.reset_chat')!
   const singleHtml = renderEdge(model, single)
   assert.match(singleHtml, /From/)

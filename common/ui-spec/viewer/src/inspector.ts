@@ -1,4 +1,4 @@
-import { splitStatements, type Backend, type Edge, type GraphNode, type Model } from './model.ts'
+import { formatReference, splitStatements, type Backend, type Edge, type GraphNode, type Model } from './model.ts'
 import type { DrawEdge } from './edges.ts'
 import type { ChangeType, ContentItem } from '../../parser/parser.ts'
 
@@ -34,7 +34,7 @@ const prose = (text: string | undefined) =>
 const code = (text: string) => `<pre class="pseudo-code">${esc(text)}</pre>`
 
 const contentCode = (model: Model, items: ContentItem[]) => code(items.map((item) =>
-  item.kind === 'literal' ? JSON.stringify(item.value) : model.nodes.get(item.stateId)?.name ?? item.stateId,
+  item.kind === 'literal' ? JSON.stringify(item.value) : formatReference(item, model.nodes),
 ).join(', '))
 
 /** Node badge as the graph draws it. */

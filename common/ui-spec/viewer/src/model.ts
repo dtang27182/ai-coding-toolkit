@@ -1,10 +1,8 @@
-import type { ChangeType, ContentItem, Spec } from '../../parser/parser.ts'
+import type { ChangeType, ContentItem, Element, Reference, Spec } from '../../parser/parser.ts'
 import { elementId, methodId, pageId } from '../../parser/ids.ts'
 export { splitStatements } from '../../parser/relationships.ts'
 
 /** Graph model derived from a ui-spec JSON document (ui-spec.schema.json). */
-
-type SpecElement = Spec['pages'][string]['elements'][number]
 
 export type EdgeKind = Spec['relationships'][number]['kind']
 
@@ -81,6 +79,15 @@ export interface Model {
   columns: Map<string, number>
 }
 
+export function isElementGroup(kind: string): boolean {
+  return kind === 'container' || kind === 'for'
+}
+
+export function formatReference(reference: Reference, nodes: ReadonlyMap<string, GraphNode>): string {
+  const name = nodes.get(reference.root)?.name ?? reference.root
+  return [name, ...(reference.path ?? [])].join('.')
+}
+
 function childChangeType(children: { changeType?: ChangeType }[]): ChangeType | undefined {
   const types = children.map((child) => child.changeType)
   if (types.length === 0 || types.every((type) => type === undefined)) return undefined
@@ -99,6 +106,7 @@ export function deriveModel(spec: Spec): Model {
     init: variable.initialization.replace(/^\s*\w+\s*=\s*/, '').replace(/;?\s*$/, ''),
     source: variable.initialization, changeType: variable.changeType,
   }))
+  for (const variable of state) nodes.set(variable.id, variable)
 
   const backends: Backend[] = []
   const methods: MethodNode[] = []
@@ -115,14 +123,19 @@ export function deriveModel(spec: Spec): Model {
   }
 
   const elements: ElementNode[] = []
-  const walk = (page: string, list: SpecElement[], parent: string | null): string[] => list.map((element) => {
-    const node: ElementNode = {
+  let loopCount = 0
+  const walk = (page: string, list: Element[], parent: string | null): string[] => list.map((element) => {
+    const node: ElementNode = element.kind === 'for' ? {
+      type: 'element', id: `for:${++loopCount}`, name: `for ${element.loopVariable} in ${formatReference(element.collection, nodes)}`,
+      kind: element.kind, page, parent, children: [], description: element.description,
+    } : {
       type: 'element', id: elementId(page, element.id), name: element.id, kind: element.kind, io: element.io, page, parent, children: [],
       description: element.description, onClick: element.on_click, url: element.url, content: element.content, derived_content: element.derived_content,
       changeType: element.kind === 'container' ? undefined : element.changeType,
     }
     elements.push(node)
-    if (element.kind === 'container') node.children = walk(page, element.elements ?? [], node.id)
+    if (element.kind === 'container') node.children = walk(page, element.children ?? [], node.id)
+    else if (element.kind === 'for') node.children = walk(page, element.children, node.id)
     return node.id
   })
   const pages: PageNode[] = Object.entries(spec.pages).map(([name, page], index) => ({
@@ -130,11 +143,11 @@ export function deriveModel(spec: Spec): Model {
   }))
   const elementById = new Map(elements.map((element) => [element.id, element]))
   for (const element of [...elements].reverse()) {
-    if (element.kind === 'container') element.changeType = childChangeType(element.children.map((id) => elementById.get(id)!))
+    if (isElementGroup(element.kind)) element.changeType = childChangeType(element.children.map((id) => elementById.get(id)!))
   }
   for (const page of pages) page.changeType = childChangeType(page.children.map((id) => elementById.get(id)!))
 
-  for (const group of [state, methods, elements, pages] as GraphNode[][]) for (const node of group) nodes.set(node.id, node)
+  for (const group of [methods, elements, pages]) for (const node of group) nodes.set(node.id, node)
 
   const model: Model = { id: spec.id, pages, elements, methods, backends, state, edges, nodes, columns: new Map() }
   model.columns = pageColumns(model)

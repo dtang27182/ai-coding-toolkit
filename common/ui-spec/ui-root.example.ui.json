@@ -113,7 +113,7 @@
         {
           "id": "settings",
           "kind": "container",
-          "elements": [
+          "children": [
             {
               "id": "help",
               "kind": "link",
@@ -133,7 +133,7 @@
               "content": [
                 {
                   "kind": "state",
-                  "stateId": "s:authenticated_provider"
+                  "root": "s:authenticated_provider"
                 }
               ]
             },
@@ -152,14 +152,52 @@
           "on_click": "chat_manager.reset_chat(); chat_transcript = [];"
         },
         {
-          "id": "transcript",
-          "kind": "custom",
-          "description": "Display the conversation in order, distinguish user and assistant messages, and keep new messages in view.",
-          "io": "input_output",
+          "id": "message_count",
+          "kind": "text",
+          "io": "output",
           "derived_content": [
             {
+              "kind": "literal",
+              "value": "Messages: "
+            },
+            {
               "kind": "state",
-              "stateId": "s:chat_transcript"
+              "root": "s:chat_transcript",
+              "path": [
+                "length"
+              ]
+            }
+          ]
+        },
+        {
+          "kind": "for",
+          "loopVariable": "entry",
+          "collection": {
+            "kind": "state",
+            "root": "s:chat_transcript"
+          },
+          "description": "Display the conversation in order, distinguish user and assistant messages, and keep new messages in view.",
+          "children": [
+            {
+              "id": "transcript",
+              "kind": "custom",
+              "io": "input_output",
+              "derived_content": [
+                {
+                  "kind": "loopVariable",
+                  "root": "entry",
+                  "path": [
+                    "role"
+                  ]
+                },
+                {
+                  "kind": "loopVariable",
+                  "root": "entry",
+                  "path": [
+                    "content"
+                  ]
+                }
+              ]
             }
           ]
         },
@@ -272,6 +310,11 @@
       "kind": "dataflow",
       "from": "e:chat_page/clear_chat",
       "to": "s:chat_transcript"
+    },
+    {
+      "kind": "dataflow",
+      "from": "s:chat_transcript",
+      "to": "e:chat_page/message_count"
     },
     {
       "kind": "dataflow",

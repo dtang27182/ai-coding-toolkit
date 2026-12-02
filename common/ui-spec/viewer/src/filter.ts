@@ -1,6 +1,6 @@
-import type { Model } from './model.ts'
+import { isElementGroup, type Model } from './model.ts'
 
-/** Keep changed leaves, their directly connected unchanged leaves, and changed ancestor containers. */
+/** Keep changed leaves, their directly connected unchanged leaves, and changed ancestor groups. */
 export function visibleModel(model: Model, showUnchanged: boolean): Model {
   if (showUnchanged) return model
 
@@ -17,7 +17,7 @@ export function visibleModel(model: Model, showUnchanged: boolean): Model {
   const elementIds = new Set<string>()
   for (const element of model.elements) {
     if (!pageNames.has(element.page) || (element.parent !== null && !elementIds.has(element.parent))) continue
-    if (element.kind === 'container' ? changed.has(element.id) : connected.has(element.id)) elementIds.add(element.id)
+    if (isElementGroup(element.kind) ? changed.has(element.id) : connected.has(element.id)) elementIds.add(element.id)
   }
   const elements = model.elements.filter((element) => elementIds.has(element.id))
     .map((element) => ({ ...element, children: element.children.filter((id) => elementIds.has(id)) }))

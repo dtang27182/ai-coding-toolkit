@@ -167,6 +167,8 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .row { display: flex; gap: 12px; }
 .sub-frame { position: relative; display: flex; flex-direction: column; gap: 8px; padding: 24px 10px 10px; border: 1px dashed var(--change-color); border-radius: 9px; }
 .sub-label { position: absolute; top: 5px; left: 10px; font: 500 10px var(--mono); color: var(--muted); }
+.loop-frame { padding-top: 6px; }
+.loop-frame > .sub-label { position: static; }
 
 .pill { position: relative; display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 10px; border: 1.5px solid var(--change-color, var(--node-stroke)); border-radius: 7px; background: var(--raised); box-shadow: 0 1px 2px var(--shadow); cursor: pointer; text-align: left; min-width: 0; transition: opacity 120ms ease, background 120ms ease; }
 .pill:hover, .pill.selected { background: var(--hover); }

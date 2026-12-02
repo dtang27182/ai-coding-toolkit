@@ -13,7 +13,8 @@ interface Documented extends Described {
 
 export type ChangeType = 'added' | 'modified' | 'deleted' | 'unchanged'
 export type ElementIo = 'input' | 'output' | 'input_output'
-export type ContentItem = { kind: 'literal'; value: string } | { kind: 'state'; stateId: string }
+export type Reference = { kind: 'state' | 'loopVariable'; root: string; path?: string[] }
+export type ContentItem = { kind: 'literal'; value: string } | Reference
 
 interface ElementBase extends Described {
   id: string
@@ -26,7 +27,14 @@ interface ElementBase extends Described {
 
 interface ContainerElement extends ElementBase {
   kind: 'container'
-  elements?: Element[]
+  children?: Element[]
+}
+
+interface ForElement extends Described {
+  kind: 'for'
+  loopVariable: string
+  collection: Reference
+  children: Element[]
 }
 
 type LeafKind = 'button' | 'text_field' | 'text_area' | 'link' | 'text' | 'custom'
@@ -36,7 +44,7 @@ interface LeafElement extends ElementBase, Documented {
   elements?: never
 }
 
-type Element = ContainerElement | LeafElement
+export type Element = ContainerElement | LeafElement | ForElement
 
 interface Backend extends Described {
   methods: Record<string, Documented & { signature: string }>
@@ -119,26 +127,38 @@ class Parser {
     this.advance()
   }
 
-  private identifier(): string {
-    if (this.token !== SyntaxKind.Identifier) this.fail('Expected an unquoted identifier')
+  private identifier(allowKeyword = false): string {
+    const keyword = this.token >= SyntaxKind.FirstKeyword && this.token <= SyntaxKind.LastKeyword
+    if (this.token !== SyntaxKind.Identifier && !(allowKeyword && keyword)) this.fail('Expected an unquoted identifier')
     const name = this.scanner.getTokenText()
     this.advance()
     return name
   }
 
-  private contentItems(): ContentItem[] {
+  private reference(bindings: string[]): Reference {
+    const position = this.scanner.getTokenStart()
+    const name = this.identifier()
+    const path: string[] = []
+    while (this.at('.')) {
+      this.advance()
+      path.push(this.identifier(true))
+    }
+    const reference: Reference = bindings.includes(name) ? { kind: 'loopVariable', root: name } : { kind: 'state', root: stateId(name) }
+    if (reference.kind === 'state') this.contentStateReferences.set(name, position)
+    if (path.length > 0) reference.path = path
+    return reference
+  }
+
+  private contentItems(bindings: string[]): ContentItem[] {
     const items: ContentItem[] = []
     do {
       if (this.token === SyntaxKind.StringLiteral && !this.scanner.isUnterminated()) {
         items.push({ kind: 'literal', value: this.scanner.getTokenValue() })
         this.advance()
       } else if (this.token === SyntaxKind.Identifier) {
-        const position = this.scanner.getTokenStart()
-        const name = this.identifier()
-        this.contentStateReferences.set(name, position)
-        items.push({ kind: 'state', stateId: stateId(name) })
+        items.push(this.reference(bindings))
       } else {
-        this.fail('Expected a string literal or Content State variable')
+        this.fail('Expected a string literal, Content State reference, or loop item reference')
       }
       if (!this.at(',')) break
       this.advance()
@@ -282,26 +302,37 @@ class Parser {
     return methods
   }
 
-  private elements(): Element[] {
+  private elements(bindings: string[] = []): Element[] {
     const elements: Element[] = []
     this.expect('{')
-    while (!this.at('}')) elements.push(this.element())
+    while (!this.at('}')) {
+      if (this.at('for')) {
+        const documentation = this.documentation
+        this.advance()
+        const loopVariable = this.identifier()
+        this.expect('in')
+        const collection = this.reference(bindings)
+        elements.push({ kind: 'for', loopVariable, collection, ...documentation, children: this.elements([...bindings, loopVariable]) })
+      } else {
+        elements.push(this.element(bindings))
+      }
+    }
     this.expect('}')
     return elements
   }
 
-  private element(): Element {
+  private element(bindings: string[]): ContainerElement | LeafElement {
     const documentation = this.documentation
     const kind = this.scanner.getTokenText()
     if (!elementKinds.has(kind)) this.fail(`Unknown element kind '${kind}'`)
     this.advance()
     const id = this.identifier()
-    const element: Element = kind === 'container' ? { id, kind, ...documentation } : { id, kind: kind as LeafKind, ...documentation }
+    const element: ContainerElement | LeafElement = kind === 'container' ? { id, kind, ...documentation } : { id, kind: kind as LeafKind, ...documentation }
     if (Object.hasOwn(elementIo, kind)) element.io = elementIo[kind]
     if (this.at(';')) {
       this.advance()
-    } else if (kind === 'container') {
-      element.elements = this.elements()
+    } else if (element.kind === 'container') {
+      element.children = this.elements(bindings)
     } else if (this.at('{')) {
       this.advance()
       while (!this.at('}')) {
@@ -316,7 +347,7 @@ class Parser {
           this.advance()
           this.expect(';')
         } else if (property === 'content' || property === 'derived_content') {
-          element[property] = this.contentItems()
+          element[property] = this.contentItems(bindings)
         } else {
           this.fail(`Unknown element property '${property}'`)
         }

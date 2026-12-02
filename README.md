@@ -77,7 +77,17 @@ npm run ui-spec-viewer
 
 The parser includes content-state variables and `nav`, `dataflow`, and `methodCall` relationships in the JSON. The viewer reads those relationships from the file.
 
-Use `content "Signed in as ", authenticated_provider;` for values an element displays directly. Use `derived_content chat_transcript;` for inputs to stateless display logic. Both declarations accept comma-separated lists with quoted strings and bare Content State variable names.
+Use `content "Signed in as ", authenticated_provider;` for values an element displays directly. Use `derived_content chat_transcript;` for inputs to stateless display logic. Both declarations accept comma-separated lists of quoted strings and references to Content State or loop items, including dotted paths.
+
+Use an outer `for` block to repeat its elements once per item in a collection.
+
+```text
+for point in chatSnapshot.restorePoints {
+  container restorePointRow {
+    text acceptanceTime { derived_content point.acceptedAt; }
+  }
+}
+```
 
 The viewer opens the bundled example by default and accepts another `.ui.json` through its Open spec control or by dropping the file onto the canvas. Build the viewer with `npm run ui-spec-viewer:build`. The UI DSL syntax extension source is in `common/ui-spec/vscode-extension/`; see its README to try or package it for VS Code. Installing the toolkit does not install a VS Code extension.
 

@@ -78,19 +78,36 @@
     },
     "element": {
       "oneOf": [
+        { "$ref": "#/$defs/forElement" },
         { "$ref": "#/$defs/containerElement" },
         { "$ref": "#/$defs/leafElement" }
       ]
     },
+    "forElement": {
+      "description": "A repeat block that emits its children for each item in the collection. Its change status is derived from its children.",
+      "type": "object",
+      "required": ["kind", "loopVariable", "collection", "children"],
+      "properties": {
+        "kind": { "const": "for" },
+        "loopVariable": { "description": "The item name in the loop body.", "type": "string", "minLength": 1 },
+        "collection": { "$ref": "#/$defs/reference" },
+        "description": { "type": "string" },
+        "children": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/element" }
+        }
+      },
+      "additionalProperties": false
+    },
     "containerElement": {
-      "description": "An element group. Its change status is derived from its child elements.",
+      "description": "An element group. Its change status is derived from its children.",
       "type": "object",
       "required": ["id", "kind"],
       "properties": {
         "id": { "type": "string", "minLength": 1 },
         "kind": { "const": "container" },
         "description": { "type": "string" },
-        "elements": {
+        "children": {
           "type": "array",
           "items": { "$ref": "#/$defs/element" }
         }
@@ -113,13 +130,13 @@
         "on_click": { "type": "string" },
         "url": { "type": "string" },
         "content": {
-          "description": "An ordered list of string literals or Content State references whose values the element displays directly.",
+          "description": "An ordered list of string literals and references whose values the element displays directly.",
           "type": "array",
           "minItems": 1,
           "items": { "$ref": "#/$defs/contentItem" }
         },
         "derived_content": {
-          "description": "An ordered list of string literals or Content State references that the element uses as inputs to stateless logic that derives what it displays.",
+          "description": "An ordered list of string literals and references that the element uses as inputs to stateless logic that derives what it displays.",
           "type": "array",
           "minItems": 1,
           "items": { "$ref": "#/$defs/contentItem" }
@@ -138,16 +155,24 @@
           },
           "additionalProperties": false
         },
-        {
-          "type": "object",
-          "required": ["kind", "stateId"],
-          "properties": {
-            "kind": { "const": "state" },
-            "stateId": { "description": "The ID of a declared Content State variable.", "type": "string", "minLength": 1 }
-          },
-          "additionalProperties": false
-        }
+        { "$ref": "#/$defs/reference" }
       ]
+    },
+    "reference": {
+      "type": "object",
+      "required": ["kind", "root"],
+      "properties": {
+        "kind": { "enum": ["state", "loopVariable"] },
+        "root": { "description": "A Content State ID or an enclosing loop variable name, according to kind.", "type": "string", "minLength": 1 },
+        "path": { "$ref": "#/$defs/referencePath" }
+      },
+      "additionalProperties": false
+    },
+    "referencePath": {
+      "description": "Property names in a dotted reference, in order after the root name.",
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
     },
     "backend": {
       "description": "A backend API. Its change status is derived from its methods.",

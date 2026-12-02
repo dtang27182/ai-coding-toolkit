@@ -1,6 +1,6 @@
 import type { ChangeType, Spec } from '../../parser/parser.ts'
 import exampleSpec from '../../ui-root.example.ui.json?raw'
-import { deriveModel, pageOf, type ElementNode, type Model } from './model.ts'
+import { deriveModel, isElementGroup, pageOf, type ElementNode, type Model } from './model.ts'
 import { visibleModel } from './filter.ts'
 import { drawableEdges, drawableRelationships, type DrawEdge, type Layer, type Side } from './edges.ts'
 import { Router, bezierControls, bezierPoint, roundedPath, separate, stub, type Point, type Port, type Rect } from './route.ts'
@@ -104,7 +104,7 @@ function load(model: Model, fileName: string) {
   fileLabel.textContent = fileName
   fileLabel.title = fileName
   $('[data-spec-id]').textContent = model.id
-  $('[data-spec-counts]').textContent = `${model.pages.length} pages · ${model.elements.filter((e) => e.kind !== 'container').length} elements · ${model.methods.length} API methods · ${model.state.length} content-state vars`
+  $('[data-spec-counts]').textContent = `${model.pages.length} pages · ${model.elements.filter((e) => !isElementGroup(e.kind)).length} elements · ${model.methods.length} API methods · ${model.state.length} content-state vars`
   render()
   fit()
   renderInspector()
@@ -134,14 +134,15 @@ function selectTab(key: ManifestTab) {
 /* ---------- markup ---------- */
 
 const esc = (value: string) => value.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!)
-const elementCount = (page: string) => view.visible.elements.filter((e) => e.page === page && e.kind !== 'container').length
+const elementCount = (page: string) => view.visible.elements.filter((e) => e.page === page && !isElementGroup(e.kind)).length
 
 const badge = (text: string, tone: string) => `<span class="badge" style="--t:${tone}">${esc(text)}</span>`
 
 function elementMarkup(id: string): string {
   const element = view.visible.nodes.get(id) as ElementNode
-  if (element.kind === 'container') {
-    return `<div class="sub-frame" data-id="${esc(id)}" style="${changeStyle(element.changeType)}"><div class="sub-label">${esc(element.name)} · container</div>${element.children.map(elementMarkup).join('')}</div>`
+  if (isElementGroup(element.kind)) {
+    const label = element.kind === 'container' ? `${element.name} · container` : element.name
+    return `<div class="sub-frame${element.kind === 'for' ? ' loop-frame' : ''}" data-id="${esc(id)}" style="${changeStyle(element.changeType)}"><div class="sub-label">${esc(label)}</div>${element.children.map(elementMarkup).join('')}</div>`
   }
   const io = element.io ? IO[element.io] : undefined
   return `<button class="pill leaf" data-id="${esc(id)}" style="--t:${io?.[1] ?? 'var(--node-stroke)'};${changeStyle(element.changeType)}">${io ? badge(io[0], io[1]) : ''}<span class="n">${esc(element.name)}</span><span class="t">${esc(element.kind.replace('_', ' '))}</span></button>`
@@ -328,7 +329,7 @@ function related(id: string) {
   const ids = new Set([id])
   const node = model.nodes.get(id)
   if (node?.type === 'page') model.elements.filter((e) => e.page === node.name).forEach((e) => ids.add(e.id))
-  if (node?.type === 'element' && node.kind === 'container') node.children.forEach((c) => ids.add(c))
+  if (node?.type === 'element' && isElementGroup(node.kind)) node.children.forEach((c) => ids.add(c))
   model.backends.find((b) => b.id === id)?.methods.forEach((m) => ids.add(m))
   // A trigger's compute path includes the fields passed to the methods it calls.
   for (const e of model.edges) {

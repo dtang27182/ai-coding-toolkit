@@ -9,6 +9,8 @@ import { parseSpec } from '../common/ui-spec/parser/parser.ts'
 
 const examplePath = new URL('../common/ui-spec/ui-root.example.ui.dsl', import.meta.url)
 const expected = JSON.parse(readFileSync(new URL('../common/ui-spec/ui-root.example.ui.json', import.meta.url), 'utf8'))
+const schema = JSON.parse(readFileSync(new URL('../common/ui-spec/ui-spec.schema.json', import.meta.url), 'utf8'))
+const validate = new Ajv2020().compile(schema)
 
 test('the example DSL produces the existing JSON spec', () => {
   assert.deepEqual(parseSpec(readFileSync(examplePath, 'utf8')), expected)
@@ -37,14 +39,15 @@ test('direct and derived content preserve ordered literals and state references'
     content_state { mode = 'on'; status_text = 'Ready'; }
   }`)
   const [status, summary] = spec.pages.home.elements
+  assert.ok(status.kind === 'button' && summary.kind === 'custom')
   assert.deepEqual(status.content, [
     { kind: 'literal', value: 'mode' },
-    { kind: 'state', stateId: spec.contentState.variables[0].id },
+    { kind: 'state', root: spec.contentState.variables[0].id },
     { kind: 'literal', value: '' },
   ])
   assert.deepEqual(summary.derived_content, [
     { kind: 'literal', value: '<strong>' },
-    { kind: 'state', stateId: spec.contentState.variables[1].id },
+    { kind: 'state', root: spec.contentState.variables[1].id },
     { kind: 'literal', value: '</strong>' },
   ])
   assert.deepEqual(spec.relationships, [
@@ -53,14 +56,77 @@ test('direct and derived content preserve ordered literals and state references'
   ])
 })
 
+test('serializes an outer loop with one row template and resolves dotted references', () => {
+  const spec = parseSpec(`app revisions {
+    page history {
+      text current { content "Current", chatSnapshot.status.label; }
+      for point in chatSnapshot.restorePoints {
+        container restorePointRow {
+          text acceptanceTime { derived_content point.metadata.acceptedAt; }
+          text sheet { content point.sheetName; }
+          button restore { on_click { chatSession.restoreToPoint(point.id); } }
+        }
+      }
+    }
+    backend chatSession { restoreToPoint(id: number): void; }
+    content_state { chatSnapshot = getSnapshot(); }
+  }`)
+  const [current, loop] = spec.pages.history.elements
+  const [{ id: snapshot }] = spec.contentState.variables
+  assert.ok(current.kind === 'text')
+  assert.deepEqual(current.content, [
+    { kind: 'literal', value: 'Current' },
+    { kind: 'state', root: snapshot, path: ['status', 'label'] },
+  ])
+  assert.deepEqual(loop, {
+    kind: 'for', loopVariable: 'point', collection: { kind: 'state', root: snapshot, path: ['restorePoints'] },
+    children: [{ kind: 'container', id: 'restorePointRow', children: [
+      { kind: 'text', id: 'acceptanceTime', io: 'output', derived_content: [{ kind: 'loopVariable', root: 'point', path: ['metadata', 'acceptedAt'] }] },
+      { kind: 'text', id: 'sheet', io: 'output', content: [{ kind: 'loopVariable', root: 'point', path: ['sheetName'] }] },
+      { kind: 'button', id: 'restore', io: 'input', on_click: 'chatSession.restoreToPoint(point.id);' },
+    ] }],
+  })
+  assert.deepEqual(spec.relationships, [
+    { kind: 'dataflow', from: snapshot, to: 'e:history/current' },
+    { kind: 'dataflow', from: snapshot, to: 'e:history/acceptanceTime' },
+    { kind: 'dataflow', from: snapshot, to: 'e:history/sheet' },
+    { kind: 'methodCall', from: 'e:history/restore', to: 'm:chatSession.restoreToPoint' },
+  ])
+  assert.equal(validate(spec), true, JSON.stringify(validate.errors))
+})
+
+test('nested loops use the enclosing scope for their source and can shadow a binding in their body', () => {
+  const spec = parseSpec(`app example {
+    content_state { primary = {}; secondary = {}; }
+    backend row { read(): void; }
+    page home {
+      for row in primary.rows {
+        for row in row.children { text child { content row.label; } }
+        for row in secondary.rows { text secondaryRow { content row.label; } }
+        text primaryRow { derived_content row; }
+        button readRow { on_click { row.read(); } }
+      }
+    }
+  }`)
+  const [outer] = spec.pages.home.elements
+  assert.ok(outer.kind === 'for')
+  const [inner] = outer.children
+  assert.ok(inner.kind === 'for')
+  assert.deepEqual(inner.collection, { kind: 'loopVariable', root: 'row', path: ['children'] })
+  const [{ id: primary }, { id: secondary }] = spec.contentState.variables
+  assert.deepEqual(spec.relationships, [
+    { kind: 'dataflow', from: primary, to: 'e:home/child' },
+    { kind: 'dataflow', from: secondary, to: 'e:home/secondaryRow' },
+    { kind: 'dataflow', from: primary, to: 'e:home/primaryRow' },
+  ])
+})
+
 test('schema accepts change types on leaves and edges, but not containers', () => {
-  const schema = JSON.parse(readFileSync(new URL('../common/ui-spec/ui-spec.schema.json', import.meta.url), 'utf8'))
-  const validate = new Ajv2020().compile(schema)
   const spec = structuredClone(expected)
   spec.contentState.variables[0].changeType = 'modified'
   spec.backends.chat_manager.methods.auth_open_ai.changeType = 'added'
   spec.pages.provider_selection.elements[0].changeType = 'unchanged'
-  spec.pages.chat_page.elements[0].elements[0].changeType = 'deleted'
+  spec.pages.chat_page.elements[0].children[0].changeType = 'deleted'
   for (const edge of spec.relationships) edge.changeType = 'unchanged'
   assert.equal(validate(spec), true, JSON.stringify(validate.errors))
   spec.contentState.variables[0].initialization = "let authenticated_provider = 'none';"
@@ -105,7 +171,9 @@ test('embedded code preserves strings, regexes, templates, nested blocks, and co
     content_state { values = [{ text: "}" }]; }
     page home { button run { on_click { ${handler}\n } } }
   }`)
-  const output = spec.pages.home.elements[0].on_click!
+  const [run] = spec.pages.home.elements
+  assert.ok(run.kind === 'button' && run.on_click !== undefined)
+  const output = run.on_click
   assert.deepEqual(spec.contentState.variables, [{ id: 's:values', name: 'values', initialization: 'values = [{ text: "}" }];' }])
   assert.ok(output.includes('const pattern = /[{}]/;'))
   assert.ok(output.includes('`value: ${value.text}`'))
@@ -146,10 +214,12 @@ test('doc comments attach to declarations and backend signatures keep nested typ
       },
     },
   })
-  assert.deepEqual(spec.pages.home.elements[0].elements, [
+  const [body] = spec.pages.home.elements
+  assert.ok(body.kind === 'container')
+  assert.deepEqual(body.children, [
     {
       id: 'summary', kind: 'custom', io: 'input_output', description: 'Render both values.\nKeep them readable.',
-      derived_content: spec.contentState.variables.map(({ id }) => ({ kind: 'state', stateId: id })),
+      derived_content: spec.contentState.variables.map(({ id }) => ({ kind: 'state', root: id })),
     },
     { id: 'input', kind: 'text_field', io: 'input' },
   ])
@@ -170,8 +240,9 @@ test('leaf elements get an io direction from their kind alone', () => {
     }
   }`)
   const body = spec.pages.home.elements[0]
+  assert.ok(body.kind === 'container')
   assert.equal(body.io, undefined)
-  assert.deepEqual(body.elements!.map(element => [element.kind, element.io]), [
+  assert.deepEqual(body.children!.map(element => [element.kind, 'io' in element ? element.io : undefined]), [
     ['button', 'input'],
     ['text_field', 'input'],
     ['text_area', 'input'],
@@ -192,7 +263,10 @@ test('invalid syntax and duplicate declarations report source locations', () => 
     ['app example { content_state {} page home { mystery item; } }', /Unknown element kind/],
     ['app example { content_state {} page home { button go { unknown value; } } }', /Unknown element property/],
     ['app example { content_state {} page home { text label { content missing; } } }', /Unknown Content State variable 'missing'/],
-    ['app example { content_state {} page home { text label { derived_content "label",; } } }', /Expected a string literal or Content State variable/],
+    ['app example { content_state {} page home { text label { derived_content "label",; } } }', /Expected a string literal, Content State reference, or loop item reference/],
+    ['app example { content_state {} page home { for row in row.children {} } }', /Unknown Content State variable 'row'/],
+    ['app example { content_state { rows = []; } page home { for row in rows {} text label { content row.label; } } }', /Unknown Content State variable 'row'/],
+    ['app example { content_state { rows = []; } page home { for row in rows. {} } }', /Expected an unquoted identifier/],
     ['app example { content_state {} page "home" {} }', /unquoted identifier/],
     ['app example { content_state {} backend api { call(value: ): void; } }', /Unexpected token/],
     ['app example { content_state {} backend api { call(): void } }', /after backend method signature/],
