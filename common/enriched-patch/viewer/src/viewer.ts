@@ -43,6 +43,7 @@ export function mountEnrichedPatchViewer(host: HTMLElement, options: { loadDefau
   let files = parsePatch(index.patch);
   let fileName = "bundled-example.enriched-patch.json";
   let selectedId = initialSelection(index);
+  const fileScrollPositions = new Map<string, { top: number; left: number }>();
   let showOriginal = false;
   let expandedIds = expandedNodeIds(buildTree(index));
   let hasLoadedEnrichedPatch = false;
@@ -437,6 +438,7 @@ export function mountEnrichedPatchViewer(host: HTMLElement, options: { loadDefau
     });
     app.querySelector<HTMLButtonElement>("#toggle-wrap")!.addEventListener("click", toggleLineWrapping);
     app.querySelector<HTMLButtonElement>("#toggle-rename-section")?.addEventListener("click", () => {
+      rememberFileScroll();
       showOriginal = !showOriginal;
       render();
       requestAnimationFrame(scrollToSelection);
@@ -701,28 +703,28 @@ export function mountEnrichedPatchViewer(host: HTMLElement, options: { loadDefau
   }
 
   function toggleNode(id: string): void {
-    const scrollTop = app.querySelector<HTMLElement>("#diff-scroll")!.scrollTop;
     if (expandedIds.has(id)) {
       expandedIds.delete(id);
     } else {
       expandedIds.add(id);
     }
     saveExpansion();
-    render();
-    app.querySelector<HTMLElement>("#diff-scroll")!.scrollTop = scrollTop;
-    updateChangeNavigation();
+    renderPreservingScroll();
   }
 
   function setAllNodesExpanded(expand: boolean): void {
-    const scrollTop = app.querySelector<HTMLElement>("#diff-scroll")!.scrollTop;
     expandedIds = expandedNodeIds(buildTree(index), expand);
     saveExpansion();
-    render();
-    app.querySelector<HTMLElement>("#diff-scroll")!.scrollTop = scrollTop;
-    updateChangeNavigation();
+    renderPreservingScroll();
+  }
+
+  function rememberFileScroll(): void {
+    const scroll = app.querySelector<HTMLElement>("#diff-scroll")!;
+    fileScrollPositions.set(selectedFile().path, { top: scroll.scrollTop, left: scroll.scrollLeft });
   }
 
   function selectElement(id: string, updateHash = true, file?: string): void {
+    rememberFileScroll();
     const navigationScrollTop = app.querySelector<HTMLElement>("#file-tree")!.scrollTop;
     selectedId = id;
     const original = renameSource(id);
@@ -758,11 +760,19 @@ export function mountEnrichedPatchViewer(host: HTMLElement, options: { loadDefau
     const scroll = app.querySelector<HTMLElement>("#diff-scroll")!;
     let selector;
     if (element.kind === "file") {
-      const target = firstChangedLine(selectedFile());
-      if (target === undefined) {
-        scroll.scrollTop = 0;
+      const file = selectedFile();
+      const position = fileScrollPositions.get(file.path);
+      if (position !== undefined) {
+        scroll.scrollTop = position.top;
+        scroll.scrollLeft = position.left;
+        updateChangeNavigation();
       } else {
-        selector = `[data-${target.side}-line="${target.line}"]`;
+        const target = firstChangedLine(file);
+        if (target === undefined) {
+          scroll.scrollTop = 0;
+        } else {
+          selector = `[data-${target.side}-line="${target.line}"]`;
+        }
       }
     } else {
       const location = element.locations[0];
@@ -838,6 +848,7 @@ export function mountEnrichedPatchViewer(host: HTMLElement, options: { loadDefau
     expandedIds = expandedNodeIds(buildTree(index), true, previousExpansion);
     if (!preserveView) {
       fittedSidebarWidth = 0;
+      fileScrollPositions.clear();
     }
     hasLoadedEnrichedPatch = true;
     saveExpansion();
