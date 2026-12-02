@@ -64,4 +64,24 @@ test("the UI design writer links all artifacts and the viewer opens available re
   await utimes(manifestPath, new Date(1000), new Date(1000));
   await utimes(nextManifest, new Date(2000), new Date(2000));
   assert.equal(await findDefaultUiDesignManifest(repositoryDirectory, toolkitDirectory), nextManifest);
+
+  const handlers = new Map();
+  const updates = [];
+  const watched = [];
+  await uiDesignManifestPlugin(repositoryDirectory, toolkitDirectory)[2].configureServer({
+    watcher: {
+      add(directory) { watched.push(directory); },
+      on(event, handler) { handlers.set(event, handler); },
+    },
+    ws: { send(event, payload) { updates.push({ event, payload }); } },
+  });
+  assert.deepEqual(watched, [path.join(repositoryDirectory, "docs/plans")]);
+  handlers.get("change")(manifestPath);
+  handlers.get("change")(oldUiDsl);
+  handlers.get("unlink")(diffUiJson);
+  handlers.get("change")(path.join(repositoryDirectory, "unrelated.ui.json"));
+  assert.deepEqual(updates, [manifestPath, oldUiDsl, diffUiJson].map((file) => ({
+    event: "ui-spec:file-change",
+    payload: { fileName: path.relative(repositoryDirectory, file) },
+  })));
 });

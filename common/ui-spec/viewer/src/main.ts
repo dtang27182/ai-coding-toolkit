@@ -547,9 +547,11 @@ async function openManifest(value: unknown, fileName: string, defaultOpen = fals
   const available = files.filter((file): file is OpenTab => file !== undefined)
   if (available.length === 0) throw new Error('UI design manifest has no available UI files')
   if (!defaultOpen || !openedManually) {
+    const activeTab = view.manifestName === fileName && available.some((file) => file.key === view.activeTab)
+      ? view.activeTab! : (available.find((file) => file.key === 'diffUiJson') ?? available[0]).key
     view.tabs = available
     view.manifestName = fileName
-    selectTab((available.find((file) => file.key === 'diffUiJson') ?? available[0]).key)
+    selectTab(activeTab)
     showStatus(null)
   }
 }
@@ -591,6 +593,10 @@ async function openDefaultFile() {
     showStatus(`Could not open default UI design: ${error instanceof Error ? error.message : String(error)}`)
   }
 }
+
+import.meta.hot?.on('ui-spec:file-change', () => {
+  if (!openedManually) void openDefaultFile()
+})
 
 $<HTMLElement>('[data-spec-tabs]').addEventListener('click', (event) => {
   const tab = (event.target as Element).closest<HTMLElement>('[data-spec-tab]')

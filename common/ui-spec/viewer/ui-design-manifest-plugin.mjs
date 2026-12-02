@@ -65,5 +65,27 @@ export function uiDesignManifestPlugin(repositoryDirectory, toolkitDirectory) {
   return [
     defaultOutputFilePlugin("default-ui-design-manifest", "/__ui-spec/default-manifest", findDefaultUiDesignManifest, repositoryDirectory, toolkitDirectory),
     referencePlugin(repositoryDirectory),
+    {
+      name: "watch-ui-design-files",
+      async configureServer(server) {
+        let config;
+        try {
+          config = JSON.parse(await readFile(path.join(toolkitDirectory, "config.json"), "utf8"));
+        } catch (error) {
+          if (error.code === "ENOENT") return;
+          throw error;
+        }
+        const outputDirectory = path.resolve(repositoryDirectory, config.outputDirectory);
+        server.watcher.add(outputDirectory);
+        const sendChange = (filePath) => {
+          const relativePath = path.relative(outputDirectory, filePath);
+          if (relativePath !== ".." && !relativePath.startsWith(`..${path.sep}`) && !path.isAbsolute(relativePath) &&
+            (path.basename(filePath) === "ui-design-manifest.json" || filePath.endsWith(".ui.dsl") || filePath.endsWith(".ui.json"))) {
+            server.ws.send("ui-spec:file-change", { fileName: path.relative(repositoryDirectory, filePath) });
+          }
+        };
+        for (const event of ["add", "change", "unlink"]) server.watcher.on(event, sendChange);
+      },
+    },
   ];
 }
