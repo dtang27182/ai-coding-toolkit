@@ -87,9 +87,9 @@ test('serializes an outer loop with one row template and resolves dotted referen
     ] }],
   })
   assert.deepEqual(spec.relationships, [
-    { kind: 'dataflow', from: snapshot, to: 'e:history/current' },
-    { kind: 'dataflow', from: snapshot, to: 'e:history/acceptanceTime' },
-    { kind: 'dataflow', from: snapshot, to: 'e:history/sheet' },
+    { kind: 'dataflow', from: snapshot, to: 'e:history/current', path: ['status', 'label'] },
+    { kind: 'dataflow', from: snapshot, to: 'e:history/acceptanceTime', path: ['restorePoints', '[]', 'metadata', 'acceptedAt'] },
+    { kind: 'dataflow', from: snapshot, to: 'e:history/sheet', path: ['restorePoints', '[]', 'sheetName'] },
     { kind: 'methodCall', from: 'e:history/restore', to: 'm:chatSession.restoreToPoint' },
   ])
   assert.equal(validate(spec), true, JSON.stringify(validate.errors))
@@ -115,10 +115,34 @@ test('nested loops use the enclosing scope for their source and can shadow a bin
   assert.deepEqual(inner.collection, { kind: 'loopVariable', root: 'row', path: ['children'] })
   const [{ id: primary }, { id: secondary }] = spec.contentState.variables
   assert.deepEqual(spec.relationships, [
-    { kind: 'dataflow', from: primary, to: 'e:home/child' },
-    { kind: 'dataflow', from: secondary, to: 'e:home/secondaryRow' },
-    { kind: 'dataflow', from: primary, to: 'e:home/primaryRow' },
+    { kind: 'dataflow', from: primary, to: 'e:home/child', path: ['rows', '[]', 'children', '[]', 'label'] },
+    { kind: 'dataflow', from: secondary, to: 'e:home/secondaryRow', path: ['rows', '[]', 'label'] },
+    { kind: 'dataflow', from: primary, to: 'e:home/primaryRow', path: ['rows', '[]'] },
   ])
+})
+
+test('each dotted read of Content State is its own edge with the field path', () => {
+  const spec = parseSpec(`app example {
+    content_state { settings = { model: 'terra', limits: { max_tokens: 1024 } }; messages = []; }
+    page home {
+      text model { content settings.model, settings.limits.max_tokens; }
+      text count { derived_content messages.length; }
+      for message in messages { text body { derived_content message.role, message.content, message; } }
+      text whole { content settings; }
+    }
+  }`)
+  const [settings, messages] = spec.contentState.variables
+  assert.equal(Object.hasOwn(settings, 'fields'), false)
+  assert.deepEqual(spec.relationships, [
+    { kind: 'dataflow', from: settings.id, to: 'e:home/model', path: ['model'] },
+    { kind: 'dataflow', from: settings.id, to: 'e:home/model', path: ['limits', 'max_tokens'] },
+    { kind: 'dataflow', from: messages.id, to: 'e:home/count', path: ['length'] },
+    { kind: 'dataflow', from: messages.id, to: 'e:home/body', path: ['[]', 'role'] },
+    { kind: 'dataflow', from: messages.id, to: 'e:home/body', path: ['[]', 'content'] },
+    { kind: 'dataflow', from: messages.id, to: 'e:home/body', path: ['[]'] },
+    { kind: 'dataflow', from: settings.id, to: 'e:home/whole' },
+  ])
+  assert.equal(validate(spec), true, JSON.stringify(validate.errors))
 })
 
 test('schema accepts change types on leaves and edges, but not containers', () => {
@@ -306,4 +330,20 @@ test('the CLI writes JSON to stdout or an output file and fails on invalid input
   } finally {
     rmSync(directory, { recursive: true })
   }
+})
+
+test('a dotted assignment writes the inner field', () => {
+  const spec = parseSpec(`app example {
+    content_state { settings = { model: 'terra', limits: { max_tokens: 1024 } }; }
+    page home {
+      button pick { on_click { settings.model = 'luna'; settings.limits.max_tokens = 2048; settings = {}; } }
+    }
+  }`)
+  const [settings] = spec.contentState.variables
+  assert.deepEqual(spec.relationships, [
+    { kind: 'dataflow', from: 'e:home/pick', to: settings.id, path: ['model'] },
+    { kind: 'dataflow', from: 'e:home/pick', to: settings.id, path: ['limits', 'max_tokens'] },
+    { kind: 'dataflow', from: 'e:home/pick', to: settings.id },
+  ])
+  assert.equal(validate(spec), true, JSON.stringify(validate.errors))
 })

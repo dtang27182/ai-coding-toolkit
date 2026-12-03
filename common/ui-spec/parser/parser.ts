@@ -63,6 +63,8 @@ export type Edge = {
   kind: 'nav' | 'dataflow' | 'methodCall'
   from: string
   to: string
+  /** For dataflow from or into a Content State variable: the inner field read or written, with `[]` for an array item. */
+  path?: string[]
   changeType?: ChangeType
 }
 

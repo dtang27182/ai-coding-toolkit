@@ -301,3 +301,36 @@ class Heap {
     return top
   }
 }
+
+/** Distance between neighbouring comb lanes. */
+export const COMB_GAP = 10
+
+export interface CombStub {
+  /** Groups lanes: one comb per outline card and side. */
+  card: string
+  /** Row port height. */
+  y: number
+  /** Port's outward x: the card edge. */
+  x: number
+  /** -1 when the port is on the card's left edge, 1 on its right. */
+  nx: number
+  /** 1 when the edge then heads down, -1 when it heads up. */
+  dir: number
+}
+
+/**
+ * Comb ports: every edge leaving an inner-field row runs level with its row out to a vertical lane of its own beside the card.
+ * Down-going edges take the inner lanes, the lowest row nearest the card, so no row's stub crosses another edge's lane;
+ * up-going edges take the outer lanes, the highest row nearest the card. Returns each stub's lane x.
+ */
+export function combLanes(stubs: CombStub[], offset = MARGIN + 10, gap = COMB_GAP): number[] {
+  const lanes = new Array<number>(stubs.length)
+  const groups = new Map<string, number[]>()
+  stubs.forEach((s, i) => groups.set(`${s.card}|${s.nx}`, [...(groups.get(`${s.card}|${s.nx}`) ?? []), i]))
+  for (const list of groups.values()) {
+    const down = list.filter((i) => stubs[i].dir > 0).sort((a, b) => stubs[b].y - stubs[a].y || a - b)
+    const up = list.filter((i) => stubs[i].dir <= 0).sort((a, b) => stubs[a].y - stubs[b].y || a - b)
+    ;[...down, ...up].forEach((i, k) => { lanes[i] = gridCoordinate(stubs[i].x + stubs[i].nx * (offset + k * gap)) })
+  }
+  return lanes
+}

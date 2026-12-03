@@ -21,19 +21,31 @@ export interface DrawEdge {
 }
 
 /** Build drawable edges for the current set of collapsed pages, then merge pairs. */
-export function drawableEdges(model: Model, collapsed: ReadonlySet<string>): DrawEdge[] {
-  return mergeEdges(model, buildEdges(model, collapsed))
+export function drawableEdges(model: Model, collapsed: ReadonlySet<string>, collapsedState: ReadonlySet<string> = new Set(), collapsedFields: ReadonlySet<string> = new Set()): DrawEdge[] {
+  return mergeEdges(model, buildEdges(model, collapsed, collapsedState, collapsedFields))
 }
 
 export function drawableRelationships(model: Model): Edge[] {
   return model.edges.filter((edge) => model.nodes.has(edge.from) && model.nodes.has(edge.to))
 }
 
-export function buildEdges(model: Model, collapsed: ReadonlySet<string>): DrawEdge[] {
+export function buildEdges(model: Model, collapsed: ReadonlySet<string>, collapsedState: ReadonlySet<string> = new Set(), collapsedFields: ReadonlySet<string> = new Set()): DrawEdge[] {
   const drawn = (id: string) => {
+    // A field inside a collapsed state variable is drawn as the variable, like an element in a collapsed page;
+    // a field under a collapsed outline group is drawn as the outermost collapsed group's row.
+    const node = model.nodes.get(id)
+    if (node?.type === 'field') {
+      if (collapsedState.has(node.state)) return node.state
+      let shown = id
+      for (let parent = node.parent; parent; parent = (model.nodes.get(parent) as { parent: string | null }).parent) {
+        if (collapsedFields.has(parent)) shown = parent
+      }
+      return shown
+    }
     const page = pageOf(model, id)
     return page !== undefined && collapsed.has(page) ? `p:${page}` : id
   }
+  const isState = (id: string) => { const type = model.nodes.get(id)?.type; return type === 'state' || type === 'field' }
   return drawableRelationships(model).map((edge) => {
     const from = drawn(edge.from)
     const to = edge.kind === 'nav' ? edge.to : drawn(edge.to)
@@ -48,10 +60,12 @@ export function buildEdges(model: Model, collapsed: ReadonlySet<string>): DrawEd
       sides = [fromPage ? 'b' : 'r', 't']
     } else if (edge.kind === 'dataflow' && model.nodes.get(edge.from)?.type === 'method') {
       sides = ['t', 'b']
-    } else if (edge.kind === 'dataflow' && model.nodes.get(edge.to)?.type === 'state') {
-      sides = [fromPage ? 't' : 'r', 'b']
-    } else if (edge.kind === 'dataflow' && model.nodes.get(edge.from)?.type === 'state') {
-      sides = ['b', toPage ? 't' : 'r']
+    } else if (edge.kind === 'dataflow' && isState(edge.to)) {
+      // A write into an inner field arrives at its row's port on the card's side edge; a whole variable takes it at its bottom.
+      sides = [fromPage ? 't' : 'r', model.nodes.get(to)?.type === 'field' ? 'r' : 'b']
+    } else if (edge.kind === 'dataflow' && isState(edge.from)) {
+      // An outline row's port is on the card's side edge; a whole variable sends from its bottom.
+      sides = [model.nodes.get(from)?.type === 'field' ? 'r' : 'b', toPage ? 't' : 'r']
     } else {
       sides = ['r', 'l']
     }
@@ -69,7 +83,7 @@ function outward(model: Model, edge: DrawEdge): boolean {
     forward = true
   } else if (edge.kind === 'dataflow') {
     const source = model.nodes.get(edge.members[0].from)
-    forward = source?.type !== 'method' && source?.type !== 'state'
+    forward = source?.type !== 'method' && source?.type !== 'state' && source?.type !== 'field'
   }
   return forward
 }

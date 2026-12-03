@@ -314,12 +314,28 @@
     {
       "kind": "dataflow",
       "from": "s:chat_transcript",
-      "to": "e:chat_page/message_count"
+      "to": "e:chat_page/message_count",
+      "path": [
+        "length"
+      ]
     },
     {
       "kind": "dataflow",
       "from": "s:chat_transcript",
-      "to": "e:chat_page/transcript"
+      "to": "e:chat_page/transcript",
+      "path": [
+        "[]",
+        "role"
+      ]
+    },
+    {
+      "kind": "dataflow",
+      "from": "s:chat_transcript",
+      "to": "e:chat_page/transcript",
+      "path": [
+        "[]",
+        "content"
+      ]
     },
     {
       "kind": "dataflow",

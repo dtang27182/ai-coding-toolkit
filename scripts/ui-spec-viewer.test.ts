@@ -4,9 +4,10 @@ import test from 'node:test'
 import type { Spec } from '../common/ui-spec/parser/parser.ts'
 import { deriveModel, splitStatements } from '../common/ui-spec/viewer/src/model.ts'
 import { drawableEdges } from '../common/ui-spec/viewer/src/edges.ts'
-import { visibleModel } from '../common/ui-spec/viewer/src/filter.ts'
+import { connectedFields, visibleModel } from '../common/ui-spec/viewer/src/filter.ts'
 import { qualifiedName, renderBackend, renderEdge, renderNode } from '../common/ui-spec/viewer/src/inspector.ts'
-import { LANE_GAP, MARGIN, Router, bezierControls, bezierPoint, separate, stub, type Port } from '../common/ui-spec/viewer/src/route.ts'
+import { literalFields, literalType } from '../common/ui-spec/viewer/src/literal-fields.ts'
+import { LANE_GAP, MARGIN, Router, bezierControls, bezierPoint, combLanes, separate, stub, type Port } from '../common/ui-spec/viewer/src/route.ts'
 
 const left: Port = { x: 0, y: 0, nx: 1, ny: 0 }
 const right: Port = { x: 300, y: 0, nx: -1, ny: 0 }
@@ -34,7 +35,8 @@ test('reads navigation, method calls and dataflow from the parsed spec', () => {
   assert.ok(has('dataflow', 'e:open_router_sign_in/api_key', 'm:chat_manager.auth_open_router'))
   assert.ok(has('dataflow', 'm:chat_manager.send_message', 'e:chat_page/send'))
   assert.ok(has('dataflow', 'e:open_router_sign_in/save_key', 's:authenticated_provider'))
-  assert.ok(has('dataflow', 's:chat_transcript', 'e:chat_page/transcript'))
+  assert.ok(has('dataflow', 'f:chat_transcript/[]/role', 'e:chat_page/transcript'))
+  assert.ok(has('dataflow', 'f:chat_transcript/[]/content', 'e:chat_page/transcript'))
   const sendWrites = model.edges.filter((e) => e.kind === 'dataflow' && e.from === 'e:chat_page/send' && e.to === 's:chat_transcript')
   assert.equal(sendWrites.length, 1, 'repeated writes to the same variable are one edge')
 })
@@ -321,9 +323,10 @@ test('inspector shows the full on_click of elements that have one', () => {
 test('inspector names both ends of single and merged edges', () => {
   assert.equal(qualifiedName(model, 'e:chat_page/sign_out'), 'chat_page › settings › sign_out')
   const edges = drawableEdges(model, new Set(['open_router_sign_in']))
-  const merged = drawableEdges(model, new Set(['chat_page'])).find((e) => e.kind === 'dataflow' && [e.from, e.to].includes('p:chat_page') && [e.from, e.to].includes('s:chat_transcript'))!
+  const merged = drawableEdges(model, new Set(['chat_page']), new Set(['s:chat_transcript'])).find((e) => e.kind === 'dataflow' && [e.from, e.to].includes('p:chat_page') && [e.from, e.to].includes('s:chat_transcript'))!
   const mergedHtml = renderEdge(model, merged)
-  assert.match(mergedHtml, /4 edges/)
+  assert.match(mergedHtml, /5 edges/)
+  assert.match(mergedHtml, /chat_transcript\[\]\.role/)
   assert.match(mergedHtml, /chat_page › clear_chat/)
   assert.match(mergedHtml, /chat_page › for entry in chat_transcript › transcript/)
   const single = edges.find((e) => e.members.length === 1 && e.kind === 'methodCall' && e.to === 'm:chat_manager.reset_chat')!
@@ -345,4 +348,173 @@ test('navigation inspector shows the pages and the element that triggers each na
   const one = renderEdge(model, single)
   assert.match(one, /chat_page › settings › sign_out/)
   assert.match(one, /data-jump-node="p:chat_page"/, 'the From card is the trigger page')
+})
+
+test('content-state inner fields come from declared literals and dotted reads', () => {
+  const nested: Spec = {
+    id: 'fields',
+    contentState: { variables: [
+      { id: 's:settings', name: 'settings', initialization: "settings = { model: 'terra', limits: { max: 10 } };" },
+      { id: 's:items', name: 'items', initialization: 'items = [];' },
+    ] },
+    backends: {},
+    pages: { home: { pageName: 'home', elements: [
+      { kind: 'text', id: 'limit', io: 'output', content: [{ kind: 'state', root: 's:settings', path: ['limits', 'max'] }] },
+      { kind: 'text', id: 'count', io: 'output', derived_content: [{ kind: 'state', root: 's:items', path: ['length'] }] },
+      { kind: 'for', loopVariable: 'item', collection: { kind: 'state', root: 's:items' }, children: [
+        { kind: 'text', id: 'title', io: 'output', content: [{ kind: 'loopVariable', root: 'item', path: ['title'] }] },
+      ] },
+    ] } },
+    relationships: [
+      { kind: 'dataflow', from: 's:settings', to: 'e:home/limit', path: ['limits', 'max'] },
+      { kind: 'dataflow', from: 's:items', to: 'e:home/count', path: ['length'] },
+      { kind: 'dataflow', from: 's:items', to: 'e:home/title', path: ['[]', 'title'] },
+    ],
+  }
+  const m = deriveModel(nested)
+  const field = (id: string) => m.nodes.get(id) as Extract<ReturnType<typeof m.nodes.get>, { type: 'field' }>
+  assert.deepEqual(m.state.map((s) => [s.name, s.valueType, s.fields]), [
+    ['settings', 'object', ['f:settings/model', 'f:settings/limits']],
+    ['items', 'array', ['f:items/length', 'f:items/[]']],
+  ])
+  assert.deepEqual([field('f:settings/limits/max').valueType, field('f:settings/limits/max').value, field('f:settings/limits/max').declared], ['number', '10', true])
+  assert.deepEqual([field('f:items/length').derived, field('f:items/length').valueType], [true, 'number'])
+  assert.deepEqual([field('f:items/[]').valueType, field('f:items/[]/title').declared, field('f:items/[]/title').valueType], ['object', false, 'unknown'])
+  assert.deepEqual(field('f:items/[]/title').reads, [{ element: 'e:home/title', text: 'item.title' }])
+  assert.deepEqual(m.edges.map((e) => e.from), ['f:settings/limits/max', 'f:items/length', 'f:items/[]/title'])
+  assert.equal(qualifiedName(m, 'f:items/[]/title'), 'items[].title')
+
+  const from = (state = new Set<string>(), groups = new Set<string>()) => drawableEdges(m, new Set(), state, groups).map((e) => [e.from, e.fromSide])
+  assert.deepEqual(from(), [['f:settings/limits/max', 'r'], ['f:items/length', 'r'], ['f:items/[]/title', 'r']])
+  assert.deepEqual(from(new Set(), new Set(['f:settings/limits'])), [['f:settings/limits', 'r'], ['f:items/length', 'r'], ['f:items/[]/title', 'r']])
+  assert.deepEqual(from(new Set(['s:items', 's:settings'])), [['s:settings', 'b'], ['s:items', 'b'], ['s:items', 'b']])
+
+  const html = renderNode(m, field('f:items/[]/title'))
+  assert.match(html, /items\[\]\.title/)
+  assert.match(html, /Inferred from the references below/)
+  assert.match(html, /item\.title/)
+  assert.match(renderNode(m, m.nodes.get('s:settings')!), /settings\.limits\.max/)
+})
+
+test('initialization literals declare typed inner fields for the viewer', () => {
+  assert.deepEqual(literalFields("settings = { model: 'terra', limits: { max_tokens: 1024, strict: true }, tags: [], owner: null, label: `a${b}c`, 'quoted key': 1, computed: getDefault(), ...rest, [key]: 2, short };"), [
+    { name: 'model', type: 'string', value: "'terra'" },
+    { name: 'limits', type: 'object', fields: [
+      { name: 'max_tokens', type: 'number', value: '1024' },
+      { name: 'strict', type: 'boolean', value: 'true' },
+    ] },
+    { name: 'tags', type: 'array' },
+    { name: 'owner', type: 'null', value: 'null' },
+    { name: 'label', type: 'string', value: '`a${b}c`' },
+    { name: 'quoted key', type: 'number', value: '1' },
+    { name: 'computed', type: 'unknown' },
+  ])
+  assert.deepEqual(literalFields("messages = [{ role: 'user', content: 'hi' }, { role: 'assistant', pending: false }];"), [{ name: '[]', type: 'object', fields: [
+    { name: 'role', type: 'string' },
+    { name: 'content', type: 'string', value: "'hi'" },
+    { name: 'pending', type: 'boolean', value: 'false' },
+  ] }])
+  assert.deepEqual(literalFields('values = [{ text: "}" }];'), [{ name: '[]', type: 'object', fields: [{ name: 'text', type: 'string', value: '"}"' }] }])
+  for (const init of ['total = 0;', 'snapshot = getSnapshot();', "name = 'a' + suffix;", 'broken = { a: ;']) assert.deepEqual(literalFields(init), [])
+  assert.deepEqual(['a = [];', "a = 'x';", 'a = -1.5;', 'a = false;', 'a = { b: 1 };', 'a = load();', "a = 'x' + y;"].map(literalType),
+    ['array', 'string', 'number', 'boolean', 'object', 'unknown', 'unknown'])
+})
+
+test('state edges without a path take the field paths their element reads', () => {
+  const legacy: Spec = {
+    id: 'legacy',
+    contentState: { variables: [{ id: 's:snapshot', name: 'snapshot', initialization: 'snapshot = getSnapshot();', changeType: 'unchanged' }] },
+    backends: {},
+    pages: { home: { pageName: 'home', elements: [
+      { kind: 'text', id: 'count', io: 'output', content: [{ kind: 'state', root: 's:snapshot', path: ['points', 'length'] }, { kind: 'state', root: 's:snapshot' }] },
+      { kind: 'for', loopVariable: 'point', collection: { kind: 'state', root: 's:snapshot', path: ['points'] }, children: [
+        { kind: 'text', id: 'time', io: 'output', changeType: 'added', content: [{ kind: 'loopVariable', root: 'point', path: ['acceptedAt'] }] },
+      ] },
+    ] } },
+    relationships: [
+      { kind: 'dataflow', from: 's:snapshot', to: 'e:home/count', changeType: 'unchanged' },
+      { kind: 'dataflow', from: 's:snapshot', to: 'e:home/time', changeType: 'added' },
+    ],
+  }
+  const m = deriveModel(legacy)
+  assert.deepEqual(m.edges.map((e) => [e.from, e.to, e.changeType]), [
+    ['f:snapshot/points/length', 'e:home/count', 'unchanged'],
+    ['s:snapshot', 'e:home/count', 'unchanged'],
+    ['f:snapshot/points/[]/acceptedAt', 'e:home/time', 'added'],
+  ])
+  assert.deepEqual(m.state[0].fields, ['f:snapshot/points'])
+  assert.equal((m.nodes.get('f:snapshot/points') as { valueType: string }).valueType, 'array')
+})
+
+test('the viewer shows only inner fields with a drawn edge, under the active filters', () => {
+  const input: Spec = {
+    id: 'pruned',
+    contentState: { variables: [
+      { id: 's:settings', name: 'settings', initialization: "settings = { model: 'terra', limits: { max: 10, min: 0 }, unused: { a: 1 } };", changeType: 'unchanged' },
+      { id: 's:plain', name: 'plain', initialization: 'plain = { a: 1 };', changeType: 'unchanged' },
+    ] },
+    backends: {},
+    pages: { home: { pageName: 'home', elements: [
+      { kind: 'text', id: 'model', io: 'output', changeType: 'unchanged', content: [{ kind: 'state', root: 's:settings', path: ['model'] }] },
+      { kind: 'text', id: 'max', io: 'output', changeType: 'added', content: [{ kind: 'state', root: 's:settings', path: ['limits', 'max'] }] },
+    ] } },
+    relationships: [
+      { kind: 'dataflow', from: 's:settings', to: 'e:home/model', path: ['model'], changeType: 'unchanged' },
+      { kind: 'dataflow', from: 's:settings', to: 'e:home/max', path: ['limits', 'max'], changeType: 'added' },
+    ],
+  }
+  const m = deriveModel(input)
+  const shown = (model: typeof m) => [model.state.map((s) => [s.name, s.fields]), model.fields.map((f) => [f.id, f.children])]
+  assert.deepEqual(shown(connectedFields(visibleModel(m, true))), [
+    [['settings', ['f:settings/model', 'f:settings/limits']], ['plain', []]],
+    [['f:settings/model', []], ['f:settings/limits', ['f:settings/limits/max']], ['f:settings/limits/max', []]],
+  ])
+  assert.deepEqual(shown(connectedFields(visibleModel(m, false))), [
+    [['settings', ['f:settings/limits']]],
+    [['f:settings/limits', ['f:settings/limits/max']], ['f:settings/limits/max', []]],
+  ])
+  assert.equal(connectedFields(visibleModel(m, true)).nodes.has('f:settings/unused/a'), false)
+})
+
+test('writes into an inner field end at its row, collapse with it, and show in the inspector', () => {
+  const input: Spec = {
+    id: 'writes',
+    contentState: { variables: [{ id: 's:settings', name: 'settings', initialization: "settings = { model: 'terra', limits: { max: 10 } };", changeType: 'unchanged' }] },
+    backends: {},
+    pages: { home: { pageName: 'home', elements: [
+      { kind: 'button', id: 'pick', io: 'input', changeType: 'added', on_click: "settings.limits.max = 20;" },
+      { kind: 'button', id: 'reset', io: 'input', changeType: 'unchanged', on_click: 'settings = {};' },
+    ] } },
+    relationships: [
+      { kind: 'dataflow', from: 'e:home/pick', to: 's:settings', path: ['limits', 'max'], changeType: 'added' },
+      { kind: 'dataflow', from: 'e:home/reset', to: 's:settings', changeType: 'unchanged' },
+    ],
+  }
+  const m = deriveModel(input)
+  assert.deepEqual(m.edges.map((e) => [e.from, e.to]), [['e:home/pick', 'f:settings/limits/max'], ['e:home/reset', 's:settings']])
+  const field = m.nodes.get('f:settings/limits/max')!
+  assert.equal(field.type === 'field' && field.writes.join(), 'e:home/pick')
+  assert.match(renderNode(m, field), /Written by[\s\S]*e:home\/pick/)
+  // Only the field written to stays under the connected-fields filter.
+  assert.deepEqual(connectedFields(m).fields.map((f) => f.id), ['f:settings/limits', 'f:settings/limits/max'])
+  const sides = (collapsedState: Set<string>, collapsedFields: Set<string>) =>
+    drawableEdges(m, new Set(), collapsedState, collapsedFields).map((e) => [e.to, e.toSide])
+  assert.deepEqual(sides(new Set(), new Set()), [['f:settings/limits/max', 'r'], ['s:settings', 'b']])
+  assert.deepEqual(sides(new Set(), new Set(['f:settings/limits'])), [['f:settings/limits', 'r'], ['s:settings', 'b']])
+  assert.deepEqual(sides(new Set(['s:settings']), new Set()), [['s:settings', 'b'], ['s:settings', 'b']])
+})
+
+test('comb lanes: each row edge gets its own lane and no row stub crosses another lane', () => {
+  // Right edge of one card at x=100: rows at y 10, 20, 30. Two edges go down from row 10, one down from 30, one up from 20.
+  const stubs = [
+    { card: 'c', x: 100, y: 10, nx: 1, dir: 1 },
+    { card: 'c', x: 100, y: 10, nx: 1, dir: 1 },
+    { card: 'c', x: 100, y: 30, nx: 1, dir: 1 },
+    { card: 'c', x: 100, y: 20, nx: 1, dir: -1 },
+    { card: 'c', x: 0, y: 20, nx: -1, dir: 1 },
+  ]
+  const lanes = combLanes(stubs, 50, 10)
+  // Down-going: the lowest row is innermost, then the rows above; up-going edges sit outside them.
+  assert.deepEqual(lanes, [160, 170, 150, 180, -50])
+  assert.equal(new Set(lanes.slice(0, 4)).size, 4)
 })

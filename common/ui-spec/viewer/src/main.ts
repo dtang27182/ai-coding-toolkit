@@ -1,9 +1,9 @@
 import type { ChangeType, Spec } from '../../parser/parser.ts'
 import exampleSpec from '../../ui-root.example.ui.json?raw'
-import { deriveModel, isElementGroup, pageOf, type ElementNode, type Model } from './model.ts'
-import { visibleModel } from './filter.ts'
+import { deriveModel, fieldPath, isElementGroup, pageOf, type ElementNode, type FieldNode, type Model, type StateNode } from './model.ts'
+import { connectedFields, visibleModel } from './filter.ts'
 import { drawableEdges, drawableRelationships, type DrawEdge, type Layer, type Side } from './edges.ts'
-import { Router, bezierControls, bezierPoint, roundedPath, separate, stub, type Point, type Port, type Rect } from './route.ts'
+import { Router, bezierControls, bezierPoint, combLanes, roundedPath, separate, stub, type Point, type Port, type Rect } from './route.ts'
 import './styles.css'
 import { renderBackend, renderEdge, renderNode, renderOverview } from './inspector.ts'
 import { manifestFiles, type ManifestFile, type ManifestTab } from './manifest.ts'
@@ -39,6 +39,7 @@ app.innerHTML = `
       <div class="layers" data-layers></div>
       <button class="control-button" data-toggle-unchanged hidden></button>
       <button class="control-button" data-toggle-pages></button>
+      <button class="control-button" data-toggle-state></button>
       <div class="view-controls">
         <span class="interaction-hint">Wheel to zoom · right-drag to pan</span>
         <div class="zoom-controls" data-zoom>
@@ -68,6 +69,7 @@ const layersEl = $<HTMLDivElement>('[data-layers]')
 const statusEl = $<HTMLDivElement>('[data-status]')
 const unchangedButton = $<HTMLButtonElement>('[data-toggle-unchanged]')
 const pagesButton = $<HTMLButtonElement>('[data-toggle-pages]')
+const stateButton = $<HTMLButtonElement>('[data-toggle-state]')
 interface OpenTab extends ManifestFile { spec: Spec; fileName: string }
 
 const initialSpec = JSON.parse(exampleSpec) as Spec
@@ -77,9 +79,15 @@ const view = {
   visible: initialModel,
   showUnchanged: true,
   collapsed: new Set<string>(),
+  /** Content-state variables drawn collapsed, without their inner fields. */
+  collapsedState: new Set<string>(),
+  /** Outline group rows (objects, array items) whose children are hidden. */
+  collapsedFields: new Set<string>(),
   selected: null as string | null,
   /** Index into view.drawn of the selected edge. */
   selectedEdge: null as number | null,
+  /** What the pointer is over; traced like a selection while nothing is selected. */
+  hover: null as { node: string } | { edge: number } | null,
   /** The spec's top-level description, shown when nothing is selected. */
   description: initialSpec.description,
   layers: { nav: true, dataflow: true } as Record<FilterLayer, boolean>,
@@ -95,6 +103,8 @@ const view = {
 function load(model: Model, fileName: string) {
   view.model = model
   view.collapsed = new Set(model.pages.map((p) => p.name))
+  view.collapsedState = new Set()
+  view.collapsedFields = new Set()
   view.selected = null
   const hasChangeTypes = [...model.elements, ...model.state, ...model.methods].some((node) => node.changeType !== undefined)
   view.showUnchanged = !hasChangeTypes
@@ -104,7 +114,7 @@ function load(model: Model, fileName: string) {
   fileLabel.textContent = fileName
   fileLabel.title = fileName
   $('[data-spec-id]').textContent = model.id
-  $('[data-spec-counts]').textContent = `${model.pages.length} pages · ${model.elements.filter((e) => !isElementGroup(e.kind)).length} elements · ${model.methods.length} API methods · ${model.state.length} content-state vars`
+  $('[data-spec-counts]').textContent = `${model.pages.length} pages · ${model.elements.filter((e) => !isElementGroup(e.kind)).length} elements · ${model.methods.length} API methods · ${model.state.length} content-state vars · ${model.fields.length} inner fields`
   render()
   fit()
   renderInspector()
@@ -176,6 +186,71 @@ function pageMarkup(name: string): string {
     <div class="stack">${page.children.map(elementMarkup).join('')}</div></div>`
 }
 
+/* ---------- content-state variables: outline cards ---------- */
+
+const leafCount = (fields: string[]): number => fields.reduce((n, id) => {
+  const field = view.visible.nodes.get(id) as FieldNode
+  return n + (field.children.length ? leafCount(field.children) : 1)
+}, 0)
+
+const TYPE_GLYPH: Record<FieldNode['valueType'], string> = { object: '{ }', array: '[ ]', string: 'abc', number: '#', boolean: 't/f', unknown: '?' }
+const typeGlyph = (type: FieldNode['valueType'] = 'unknown') => `<span class="ty ${type}" title="${type === 'unknown' ? 'type unknown: inferred from a reference' : type}">${TYPE_GLYPH[type]}</span>`
+
+/** One outline row per field, indented with tree guides; a group row has a caret. */
+function outlineRows(s: StateNode): string {
+  const rows: string[] = []
+  const walk = (ids: string[], depth: number, open: boolean[]) => ids.forEach((id, index) => {
+    const field = view.visible.nodes.get(id) as FieldNode
+    const last = index === ids.length - 1
+    const group = field.children.length > 0
+    const closed = view.collapsedFields.has(id)
+    const guides = open.map((more, d) => more ? `<span class="guide" style="left:${17 + d * 16}px"></span>` : '').join('') +
+      `<span class="guide elbow${last ? ' last' : ''}" style="left:${17 + depth * 16}px"></span>`
+    const name = field.name === '[]' ? '[ ] item' : field.name
+    const tail = field.value !== undefined ? `<span class="val">= ${esc(field.value)}</span>`
+      : group && closed ? `<span class="origin">${leafCount(field.children)} fields</span>` : ''
+    rows.push(`<button class="ol-row${field.derived ? ' derived' : ''}${field.declared ? '' : ' inferred'}" data-id="${esc(id)}" style="padding-left:${25 + depth * 16}px;${changeStyle(field.changeType)}" title="${esc(fieldPath(s.name, field.path))}">${guides}<span class="caret"${group ? ` data-toggle-field="${esc(id)}" aria-label="${closed ? 'Expand' : 'Collapse'} ${esc(name)}"` : ''}>${group ? (closed ? '▸' : '▾') : ''}</span>${typeGlyph(field.valueType)}<span class="nm">${esc(name)}</span><span class="sp"></span>${tail}</button>`)
+    if (group && !closed) walk(field.children, depth + 1, [...open, !last])
+  })
+  walk(s.fields, 0, [])
+  return rows.join('')
+}
+
+function stateMarkup(s: StateNode): string {
+  const count = leafCount(s.fields)
+  if (!s.fields.length || view.collapsedState.has(s.id)) {
+    return `<div class="node state-node"><button class="state-box" data-id="${esc(s.id)}" style="--t:var(--t-state);${changeStyle(s.changeType)}">${CYLINDER}<span class="sn">${esc(s.name)}</span><span class="si">${typeGlyph(s.valueType)}</span></button>
+      ${s.fields.length ? `<button class="toggle" data-toggle-state="${esc(s.id)}" style="right:2px;top:-14px" aria-label="Expand ${count} fields in ${esc(s.name)}">+${count}</button>` : ''}</div>`
+  }
+  return `<div class="node frame state-card" data-id="${esc(s.id)}" style="--t:var(--t-state);${changeStyle(s.changeType)}">
+    <button class="frame-tab cyl state-tab" style="--t:var(--t-state)" data-id="${esc(s.id)}" data-anchor="${esc(s.id)}">${CYLINDER}<span><span class="frame-name">${esc(s.name)}</span>${typeGlyph(s.valueType)}</span></button>
+    <button class="toggle" data-toggle-state="${esc(s.id)}" style="right:8px;top:6px" aria-label="Collapse ${esc(s.name)}">−</button>
+    <div class="ol-rows">${outlineRows(s)}</div></div>`
+}
+
+/** The drawn node for a field: the variable when collapsed, else the outermost collapsed group row above it. */
+function shownField(field: FieldNode): string {
+  if (view.collapsedState.has(field.state)) return field.state
+  let shown = field.id
+  for (let parent = field.parent; parent; parent = (view.model.nodes.get(parent) as FieldNode).parent) if (view.collapsedFields.has(parent)) shown = parent
+  return shown
+}
+
+function renderStateButton() {
+  const withFields = view.visible.state.filter((s) => s.fields.length)
+  stateButton.hidden = withFields.length === 0
+  const collapsed = withFields.some((s) => view.collapsedState.has(s.id))
+  stateButton.textContent = collapsed ? 'Expand state' : 'Collapse state'
+  stateButton.classList.toggle('active', collapsed)
+}
+
+stateButton.addEventListener('click', () => {
+  const withFields = view.visible.state.filter((s) => s.fields.length).map((s) => s.id)
+  view.collapsedState = withFields.some((id) => view.collapsedState.has(id)) ? new Set() : new Set(withFields)
+  render()
+  fit()
+})
+
 /** impl-dataflow "Collapse containers" control: active while pages are collapsed, label names the next action. */
 function renderPagesButton() {
   const collapsed = view.collapsed.size > 0
@@ -185,9 +260,10 @@ function renderPagesButton() {
 }
 
 function render() {
-  view.visible = visibleModel(view.model, view.showUnchanged)
+  view.visible = connectedFields(visibleModel(view.model, view.showUnchanged))
   renderLayers()
   renderPagesButton()
+  renderStateButton()
   const model = view.visible
   const backends = model.backends.filter((backend) => backend.methods.length > 0)
   const pages = view.layers.nav ? model.pages : model.pages.filter((page) => view.layers.dataflow
@@ -197,8 +273,7 @@ function render() {
   const columns: string[][] = []
   for (const page of pages) (columns[model.columns.get(page.name)!] ??= []).push(page.name)
   graph.innerHTML = `<svg class="graph-svg" aria-hidden="true"></svg>
-    ${view.layers.dataflow && model.state.length ? `<div class="band"><div class="node frame">${tab('cyl', 'CONTENT STATE', 'var(--t-state)', model.id)}<div class="row">${model.state.map((s) =>
-      `<button class="state-box" data-id="${esc(s.id)}" style="--t:var(--t-state);${changeStyle(s.changeType)}">${CYLINDER}<span class="sn">${esc(s.name)}</span><span class="si">init ${esc(s.init)}</span></button>`).join('')}</div></div></div>` : ''}
+    ${view.layers.dataflow && model.state.length ? `<div class="band"><div class="node frame">${tab('cyl', 'CONTENT STATE', 'var(--t-state)', model.id)}<div class="row state-row">${model.state.map(stateMarkup).join('')}</div></div></div>` : ''}
     ${pages.length ? `<div class="band page-band">${columns.filter(Boolean).map((pages) => `<div class="col">${pages.map(pageMarkup).join('')}</div>`).join('')}</div>` : ''}
     ${view.layers.dataflow && backends.length ? `<div class="band">${backends.map((backend) => `<div class="node frame backend" style="${changeStyle(backend.changeType)}">${tab('ext', 'BACKEND API', 'var(--t-ext)', backend.name, `data-id="${esc(backend.id)}"`)}<div class="row">${backend.methods.map(methodMarkup).join('')}</div></div>`).join('')}</div>` : ''}`
   // Drawn edges are rebuilt, so an edge selection no longer points at the same edge.
@@ -206,7 +281,7 @@ function render() {
     view.selectedEdge = null
     renderInspector()
   }
-  drawEdges(placeEdges(drawableEdges(model, view.collapsed)))
+  drawEdges(placeEdges(drawableEdges(model, view.collapsed, view.collapsedState, view.collapsedFields)))
 }
 
 /* ---------- edge geometry ---------- */
@@ -219,6 +294,7 @@ function rectOf(element: Element): Rect {
 
 const nodeElement = (id: string, anchor: boolean) => graph.querySelector(anchor ? `[data-anchor="${CSS.escape(id)}"]` : `[data-id="${CSS.escape(id)}"]`)
 const centerX = (r: Rect) => r.x + r.w / 2
+const isField = (id: string) => view.model.nodes.get(id)?.type === 'field'
 
 /** Measure endpoints, pick element sides that face the other end, and spread endpoints sharing a side. */
 function placeEdges(edges: DrawEdge[]): Placed[] {
@@ -238,13 +314,24 @@ function placeEdges(edges: DrawEdge[]): Placed[] {
     for (const [end, side, own, other] of [['from', e.fromSide, item.fromRect, item.toRect], ['to', e.toSide, item.toRect, item.fromRect]] as const) {
       const key = `${end === 'from' ? e.from : e.to}|${side}|${own.x},${own.y}`
       const list = ends.get(key) ?? []
-      list.push({ item, end, along: side === 'l' || side === 'r' ? other.y + other.h / 2 : other.x + other.w / 2 })
+      // An inner-field row's edge runs down a comb lane beside its card: rows higher up take lanes further out.
+      const otherSide = end === 'from' ? e.toSide : e.fromSide
+      const otherField = isField(end === 'from' ? e.to : e.from) && (otherSide === 'l' || otherSide === 'r')
+      const along = side === 'l' || side === 'r' ? other.y + other.h / 2
+        : otherField ? (otherSide === 'l' ? other.x + (other.y + other.h / 2) / 1000 : other.x + other.w - (other.y + other.h / 2) / 1000)
+        : other.x + other.w / 2
+      list.push({ item, end, along })
       ends.set(key, list)
     }
   }
   for (const list of ends.values()) {
     list.sort((a, b) => a.along - b.along)
     list.forEach((entry, i) => { entry.item[entry.end === 'from' ? 'fromT' : 'toT'] = (i + 1) / (list.length + 1) })
+  }
+  // An inner-field row has a single port, level with the row's middle on the card edge; its edges fan out from there in lanes.
+  for (const item of placed) {
+    if (isField(item.edge.from)) item.fromT = 0.5
+    if (isField(item.edge.to)) item.toT = 0.5
   }
   return placed
 }
@@ -283,9 +370,14 @@ function drawEdges(placed: Placed[]) {
   }
   svg.innerHTML = MARKERS
   view.drawn = []
+  view.hover = null
   const obstacleEls = [...graph.querySelectorAll(OBSTACLES)]
   const index = new Map(obstacleEls.map((node, i) => [node, i]))
-  const exemptions = placed.map(({ fromEl, toEl }) => {
+  // Comb ports: an edge from or to an inner-field row runs level with the row between its port and a lane of its own,
+  // and is routed only beyond the lane. It may not cut back through its own card, so that card is not exempt.
+  const combEnd = new Map(placed.flatMap(({ edge }, n): [number, 0 | 1][] => (isField(edge.from) ? [[n, 0]] : isField(edge.to) ? [[n, 1]] : [])))
+  const combed = new Set(combEnd.keys())
+  const exemptions = placed.map(({ fromEl, toEl }, n) => {
     const exempt = new Set<number>()
     for (const endpoint of [fromEl, toEl]) {
       let frame = endpoint.closest('.frame, .sub-frame')
@@ -295,13 +387,44 @@ function drawEdges(placed: Placed[]) {
         frame = frame.parentElement?.closest('.frame, .sub-frame') ?? null
       }
     }
+    if (combed.has(n)) {
+      const card = index.get((combEnd.get(n) === 0 ? fromEl : toEl).closest('.state-card')!)
+      if (card !== undefined) exempt.delete(card)
+    }
     return exempt
   })
   const ends = placed.map(({ edge, fromRect, toRect, fromT, toT }) => [port(fromRect, edge.fromSide, fromT), port(toRect, edge.toSide, toT)] as const)
-  const router = new Router(obstacleEls.map(rectOf), ends.flatMap(([a, b]) => [stub(a), stub(b)]))
-  const shapes = placed.map((_, n) => edgePath(router, ends[n][0], ends[n][1], exemptions[n]))
-  // Routed edges that share a grid line get their own lanes.
-  const routed = shapes.flatMap((shape, n) => (typeof shape === 'string' ? [] : [n]))
+  const combList = [...combed]
+  // The row's port, and the other end it heads toward; the lane runs on the side of the row where the other end is.
+  const rowEnd = (n: number) => ends[n][combEnd.get(n)!]
+  const farEnd = (n: number) => ends[n][1 - combEnd.get(n)!]
+  const combX = combLanes(combList.map((n) => {
+    const port = rowEnd(n)
+    return { card: (combEnd.get(n) === 0 ? placed[n].fromEl : placed[n].toEl).closest('.state-card')?.getAttribute('data-id') ?? '', x: port.x, y: port.y, nx: port.nx, dir: farEnd(n).y >= port.y ? 1 : -1 }
+  }))
+  // A turn port faces the far end, so routing from it (outgoing) or into it (incoming) runs along the lane.
+  const turns = new Map(combList.map((n, i): [number, Port] => [n, { x: combX[i], y: rowEnd(n).y, nx: 0, ny: farEnd(n).y >= rowEnd(n).y ? 1 : -1 }]))
+  const router = new Router(obstacleEls.map(rectOf), [...ends.flatMap(([a, b]) => [stub(a), stub(b)]), ...[...turns.values()].flatMap((turn) => [turn, stub(turn)])])
+  const shapes = placed.map((_, n) => {
+    const turn = turns.get(n)
+    const [a, b] = ends[n]
+    if (!turn) return edgePath(router, a, b, exemptions[n])
+    if (combEnd.get(n) === 0) {
+      const rest = router.route(turn, b, exemptions[n])
+      if (rest) return [{ x: a.x, y: a.y }, ...rest]
+      // No clear route: keep the level stub to the lane, then curve from the lane to the far end.
+      const [c0, c1] = bezierControls(turn, b)
+      return `M${a.x},${a.y} L${turn.x},${turn.y} C${c0.x},${c0.y} ${c1.x},${c1.y} ${b.x},${b.y}`
+    }
+    // The arrowhead stops just outside the row's port dot.
+    const tip = { x: b.x + b.nx * 8, y: b.y }
+    const rest = router.route(a, turn, exemptions[n])
+    if (rest) return [...rest, tip]
+    const [c0, c1] = bezierControls(a, turn)
+    return `M${a.x},${a.y} C${c0.x},${c0.y} ${c1.x},${c1.y} ${turn.x},${turn.y} L${tip.x},${tip.y}`
+  })
+  // Routed edges that share a grid line get their own lanes (comb edges already have theirs).
+  const routed = shapes.flatMap((shape, n) => (typeof shape === 'string' || combed.has(n) ? [] : [n]))
   const lanes = separate(routed.map((n) => (shapes[n] as Point[]).map((point) => ({ ...point }))))
   routed.forEach((n, i) => { if (router.clear(lanes[i], exemptions[n])) shapes[n] = lanes[i] })
   for (const [n, { edge }] of placed.entries()) {
@@ -316,6 +439,11 @@ function drawEdges(placed: Placed[]) {
     }
     // A wide transparent stroke on top makes the edge easy to click.
     group.append(svgNode('path', { d, class: 'edge-hit' }))
+    // An inner-field row's port: a dot on the card edge, level with the row.
+    if (combed.has(n)) {
+      const port = ends[n][combEnd.get(n)!]
+      group.append(svgNode('circle', { cx: String(port.x), cy: String(port.y), r: '6', class: 'comb-port' }))
+    }
     svg.append(group)
     // No labels on the canvas: the inspector shows each edge's data.
     view.drawn.push({ edge, group })
@@ -332,6 +460,9 @@ function related(id: string) {
   if (node?.type === 'page') model.elements.filter((e) => e.page === node.name).forEach((e) => ids.add(e.id))
   if (node?.type === 'element' && isElementGroup(node.kind)) node.children.forEach((c) => ids.add(c))
   model.backends.find((b) => b.id === id)?.methods.forEach((m) => ids.add(m))
+  // A variable includes its fields; a field includes the fields inside it.
+  if (node?.type === 'state') model.fields.filter((f) => f.state === id).forEach((f) => ids.add(f.id))
+  if (node?.type === 'field') model.fields.filter((f) => f.state === node.state && f.path.length > node.path.length && node.path.every((seg, i) => f.path[i] === seg)).forEach((f) => ids.add(f.id))
   // A trigger's compute path includes the fields passed to the methods it calls.
   for (const e of model.edges) {
     if (e.kind !== 'methodCall' || !ids.has(e.from)) continue
@@ -346,22 +477,32 @@ function related(id: string) {
 }
 
 function applyFilters() {
-  const selected = view.selected
+  // Hover tracing: with nothing selected, the node or edge under the pointer is traced the same way a selection is.
+  const hover = view.selected === null && view.selectedEdge === null ? view.hover : null
+  const selected = hover && 'node' in hover ? hover.node : view.selected
+  const edgeIndex = hover && 'edge' in hover ? hover.edge : view.selectedEdge
   const page = selected ? pageOf(view.model, selected) : undefined
-  const focus = page !== undefined && view.collapsed.has(page) ? `p:${page}` : selected
+  const selectedNode = selected ? view.model.nodes.get(selected) : undefined
+  const focus = page !== undefined && view.collapsed.has(page) ? `p:${page}`
+    : selectedNode?.type === 'field' ? shownField(selectedNode) : selected
   // A selected edge highlights itself and both ends (and every member's ends when merged).
-  const picked = view.selectedEdge === null ? undefined : view.drawn[view.selectedEdge]?.edge
+  const picked = edgeIndex === null ? undefined : view.drawn[edgeIndex]?.edge
   const rel = focus ? related(focus) : picked ? { ids: new Set<string>(), set: new Set([picked.from, picked.to, ...picked.members.flatMap((m) => [m.from, m.to])]) } : null
+  graph.classList.toggle('tracing', !!hover)
   for (const [n, { edge, group }] of view.drawn.entries()) {
-    const touches = picked ? n === view.selectedEdge : !!rel && edge.members.some((m) => rel.ids.has(m.from) || rel.ids.has(m.to))
+    const touches = picked ? n === edgeIndex : !!rel && edge.members.some((m) => rel.ids.has(m.from) || rel.ids.has(m.to))
     group.classList.toggle('selected', n === view.selectedEdge)
+    group.classList.toggle('traced', !!hover && touches)
     const hidden = !view.layers[filterLayer(edge.kind)]
     group.classList.toggle('hidden', hidden)
     group.classList.toggle('dimmed', !!rel && !touches)
+    // Keep the drawn ends lit too: a collapsed page or field group standing in for the real endpoint.
+    if (rel && touches) rel.set.add(edge.from).add(edge.to)
   }
   graph.querySelectorAll<HTMLElement>('[data-id]').forEach((n) => {
     const id = n.dataset.id!
-    n.classList.toggle('selected', id === focus)
+    n.classList.toggle('selected', !hover && id === focus)
+    n.classList.toggle('traced', !!hover && id === focus)
     if (n.classList.contains('frame') || n.classList.contains('sub-frame') || n.classList.contains('frame-tab')) return
     n.classList.toggle('dimmed', !!rel && !rel.set.has(id))
   })
@@ -409,8 +550,13 @@ inspectorEl.addEventListener('click', (event) => {
   if (!jump) return
   const id = jump.dataset.jumpNode!
   const page = pageOf(view.model, id)
+  const jumped = view.model.nodes.get(id)
   if (page !== undefined && view.collapsed.has(page)) {
     view.collapsed.delete(page)
+    render()
+  } else if (jumped?.type === 'field' && shownField(jumped) !== id) {
+    view.collapsedState.delete(jumped.state)
+    for (let parent = jumped.parent; parent; parent = (view.model.nodes.get(parent) as FieldNode).parent) view.collapsedFields.delete(parent)
     render()
   }
   view.selected = null
@@ -648,6 +794,20 @@ let drag: { pointerId: number; x: number; y: number; tx: number; ty: number } | 
 
 graph.addEventListener('click', (event) => {
   const target = event.target as Element
+  const fieldToggle = target.closest<HTMLElement>('[data-toggle-field]')
+  if (fieldToggle) {
+    const id = fieldToggle.dataset.toggleField!
+    if (view.collapsedFields.has(id)) view.collapsedFields.delete(id)
+    else view.collapsedFields.add(id)
+    return render()
+  }
+  const stateToggle = target.closest<HTMLElement>('[data-toggle-state]')
+  if (stateToggle) {
+    const id = stateToggle.dataset.toggleState!
+    if (view.collapsedState.has(id)) view.collapsedState.delete(id)
+    else view.collapsedState.add(id)
+    return render()
+  }
   const toggle = target.closest<HTMLElement>('[data-toggle]')
   if (toggle) {
     const page = toggle.dataset.toggle!
@@ -661,6 +821,26 @@ graph.addEventListener('click', (event) => {
   if (node) return select(node.dataset.id!)
   select(null)
 })
+
+/** Hover tracing targets: rows, pills, nodes and edges, not the large page and card frames. */
+const HOVER_TARGETS = '.edge-group, .ol-row, .pill, .page-node, .state-box, .state-tab, .frame-tab'
+
+function setHover(hover: typeof view.hover) {
+  const key = (h: typeof view.hover) => (h ? ('node' in h ? `n:${h.node}` : `e:${h.edge}`) : '')
+  if (key(hover) === key(view.hover)) return
+  view.hover = hover
+  if (view.selected === null && view.selectedEdge === null) applyFilters()
+}
+
+graph.addEventListener('pointerover', (event) => {
+  if (drag) return
+  const target = (event.target as Element).closest<HTMLElement | SVGGElement>(HOVER_TARGETS)
+  if (!target) return setHover(null)
+  if (target.classList.contains('edge-group')) return setHover({ edge: Number(target.dataset.edge) })
+  const id = target.closest<HTMLElement>('[data-id]')?.dataset.id
+  setHover(id ? { node: id } : null)
+})
+graph.addEventListener('pointerleave', () => setHover(null))
 
 canvas.addEventListener('pointerdown', (event) => {
   if (event.button === 2) {

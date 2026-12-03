@@ -1,20 +1,34 @@
 import { elementId, externalId, methodId, pageId, stateId } from './ids.ts'
 import type { Edge, Element, Spec } from './parser.ts'
 
+/** A loop item's source: a Content State variable and the path to the item, ending in `[]`. */
+interface StateSource {
+  root: string
+  path: string[]
+}
+
 export function populateRelationships(spec: Spec): Spec {
   const stateNames = new Set(spec.contentState.variables.map((variable) => variable.name))
   const backendNames = new Set(Object.keys(spec.backends))
   const relationships: Edge[] = []
   const add = (relationship: Edge) => {
-    if (!relationships.some((existing) => existing.kind === relationship.kind && existing.from === relationship.from && existing.to === relationship.to)) relationships.push(relationship)
+    if (!relationships.some((existing) => existing.kind === relationship.kind && existing.from === relationship.from && existing.to === relationship.to &&
+      (existing.path ?? []).join('.') === (relationship.path ?? []).join('.'))) relationships.push(relationship)
+  }
+  // A read of a Content State variable, or of an inner field when the reference has a path.
+  const read = (source: StateSource, path: string[] | undefined, to: string) => {
+    const fullPath = [...source.path, ...(path ?? [])]
+    add(fullPath.length > 0 ? { kind: 'dataflow', from: source.root, to, path: fullPath } : { kind: 'dataflow', from: source.root, to })
   }
 
   for (const [page, definition] of Object.entries(spec.pages)) {
-    const elements: { element: Exclude<Element, { kind: 'for' }>; bindings: ReadonlyMap<string, string> }[] = []
-    const collect = (items: Element[], bindings: ReadonlyMap<string, string>) => {
+    const elements: { element: Exclude<Element, { kind: 'for' }>; bindings: ReadonlyMap<string, StateSource> }[] = []
+    const collect = (items: Element[], bindings: ReadonlyMap<string, StateSource>) => {
       for (const element of items) {
         if (element.kind === 'for') {
-          const source = element.collection.kind === 'state' ? element.collection.root : bindings.get(element.collection.root)!
+          const { collection } = element
+          const base = collection.kind === 'state' ? { root: collection.root, path: [] } : bindings.get(collection.root)!
+          const source = { root: base.root, path: [...base.path, ...(collection.path ?? []), '[]'] }
           collect(element.children, new Map(bindings).set(element.loopVariable, source))
         } else {
           elements.push({ element, bindings })
@@ -41,10 +55,12 @@ export function populateRelationships(spec: Spec): Spec {
               if (source) add({ kind: 'dataflow', from: elementId(page, source.element.id), to: callId })
             }
           }
-          const assignment = statement.match(/^(?:const\s+|let\s+)?(\w+)\s*=\s*([\s\S]+)$/)
+          // `name = ...` writes the variable; `name.a.b = ...` writes its inner field a.b.
+          const assignment = statement.match(/^(?:const\s+|let\s+)?(\w+)((?:\s*\.\s*\w+)*)\s*=(?!=)\s*([\s\S]+)$/)
           if (assignment) {
             if (callId) add({ kind: 'dataflow', from: callId, to: from })
-            if (stateNames.has(assignment[1]) && !bindings.has(assignment[1])) add({ kind: 'dataflow', from, to: stateId(assignment[1]) })
+            const path = assignment[2].split('.').map((segment) => segment.trim()).filter(Boolean)
+            if (stateNames.has(assignment[1]) && !bindings.has(assignment[1])) add({ kind: 'dataflow', from, to: stateId(assignment[1]), ...(path.length ? { path } : {}) })
           }
         }
       }
@@ -53,9 +69,9 @@ export function populateRelationships(spec: Spec): Spec {
       }
       for (const item of [...(element.content ?? []), ...(element.derived_content ?? [])]) {
         if (item.kind === 'state') {
-          add({ kind: 'dataflow', from: item.root, to: from })
+          read({ root: item.root, path: [] }, item.path, from)
         } else if (item.kind === 'loopVariable') {
-          add({ kind: 'dataflow', from: bindings.get(item.root)!, to: from })
+          read(bindings.get(item.root)!, item.path, from)
         }
       }
     }

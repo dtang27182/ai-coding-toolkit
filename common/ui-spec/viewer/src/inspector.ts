@@ -1,4 +1,4 @@
-import { formatReference, splitStatements, type Backend, type Edge, type GraphNode, type Model } from './model.ts'
+import { fieldPath, formatReference, splitStatements, type Backend, type Edge, type GraphNode, type Model } from './model.ts'
 import type { DrawEdge } from './edges.ts'
 import type { ChangeType, ContentItem } from '../../parser/parser.ts'
 
@@ -42,6 +42,7 @@ export function nodeBadge(node: GraphNode): string {
   switch (node.type) {
     case 'page': return badge(node.entry ? 'PAGE · ENTRY' : 'PAGE', 'var(--t-page)')
     case 'state': return badge('CONTENT STATE', 'var(--t-state)')
+    case 'field': return badge(node.name === '[]' ? 'ARRAY ITEM' : node.derived ? 'STATE FIELD · DERIVED' : 'STATE FIELD', 'var(--t-state)')
     case 'method': return badge('METHOD', 'var(--t-ext)')
     case 'element': {
       if (node.kind === 'container') return badge('CONTAINER', 'var(--node-stroke)')
@@ -67,6 +68,7 @@ export function qualifiedName(model: Model, id: string): string {
     return [node.page, ...path].join(' › ')
   }
   if (node.type === 'method') return `${node.backend}.${node.name}`
+  if (node.type === 'field') return fieldPath(model.nodes.get(node.state)?.name ?? node.state, node.path)
   return node.name
 }
 
@@ -90,8 +92,26 @@ export function renderNode(model: Model, node: GraphNode): string {
     }
     case 'method':
       return header(nodeBadge(node), node.name, node.backend, node.changeType) + section('Signature', code(`${node.name}${node.signature.replace(/^\w+/, '')}`)) + section('Description', prose(node.description))
-    case 'state':
-      return header(nodeBadge(node), node.name, undefined, node.changeType) + section('Initialization', code(node.source))
+    case 'state': {
+      const fields = model.fields.filter((f) => f.state === node.id)
+      return header(nodeBadge(node), node.name, undefined, node.changeType) + section('Initialization', code(node.source)) +
+        (fields.length ? section('Inner fields', `<div class="flow-list">${fields.map((f) => `<div class="flow-row static">
+          <span class="flow-endpoint"><button class="link" data-jump-node="${esc(f.id)}">${esc(qualifiedName(model, f.id))}</button></span>
+          <span class="flow-kind">${f.declared ? 'declared in initialization' : f.derived ? 'built-in property' : 'inferred from references'}</span></div>`).join('')}</div>`, fields.length) : '')
+    }
+    case 'field': {
+      const state = model.nodes.get(node.state)
+      const origin = node.declared ? 'Declared in the initialization.' : node.derived ? 'A built-in array property. It is read in the spec but not declared.' : 'Not in the initialization. Inferred from the references below.'
+      const reads = node.reads.length ? `<div class="flow-list">${node.reads.map((r) => `<div class="flow-row static">
+          <span class="flow-endpoint"><code>${esc(r.text)}</code> in <button class="link" data-jump-node="${esc(r.element)}">${esc(qualifiedName(model, r.element))}</button></span></div>`).join('')}</div>` : node.writes.length ? '<p class="empty-copy">Not read directly.</p>' : '<p class="empty-copy">Not read directly. Its inner fields may be.</p>'
+      return header(nodeBadge(node), qualifiedName(model, node.id), state?.name, node.changeType) +
+        section('Type', `<p class="entry-copy"><code class="url-copy">${node.valueType}</code>${node.value !== undefined ? ` · initial value <code class="url-copy">${esc(node.value)}</code>` : ''}</p>`) +
+        section('Origin', `<p class="entry-copy">${esc(origin)}</p>`) +
+        section('Read as', reads, node.reads.length) +
+        (node.writes.length ? section('Written by', `<div class="flow-list">${node.writes.map((w) => `<div class="flow-row static">
+          <span class="flow-endpoint"><button class="link" data-jump-node="${esc(w)}">${esc(qualifiedName(model, w))}</button></span></div>`).join('')}</div>`, node.writes.length) : '') +
+        (state?.type === 'state' ? section('Initialization', code(state.source)) : '')
+    }
   }
 }
 

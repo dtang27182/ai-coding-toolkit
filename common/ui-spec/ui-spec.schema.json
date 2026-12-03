@@ -204,6 +204,12 @@
         "kind": { "enum": ["nav", "dataflow", "methodCall"] },
         "from": { "type": "string", "minLength": 1 },
         "to": { "type": "string", "minLength": 1 },
+        "path": {
+          "description": "For dataflow from or into a Content State variable: the inner field read or written, in order after the variable. `[]` stands for an array item, such as a loop variable over the array.",
+          "type": "array",
+          "minItems": 1,
+          "items": { "type": "string", "minLength": 1 }
+        },
         "changeType": { "$ref": "#/$defs/changeType" }
       },
       "additionalProperties": false
