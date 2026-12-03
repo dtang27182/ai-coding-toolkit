@@ -1,8 +1,8 @@
 # <feature> UI Design
 
-## Requirements
+### UI Mockup Reference
 
-<high level requirements section>
+[UI mockup](<mockup-path-or-url>)
 
 ## Design
 
@@ -16,14 +16,10 @@
 
 [Proposed UI DSL](<feature>.new.ui.dsl)
 
-<implementation structure of the intended UI using the elements and relationships in the proposed UI DSL>
-
-### UI Mockup Reference
-
-[UI mockup](<mockup-path-or-url>)
+<implementation structure of the intended UI shown in the mockup using the elements and relationships in the proposed UI DSL>
 
 ### Planned Changes
 
 [UI Diff JSON](<feature>.diff.ui.json)
 
-<design narrative explaining the changes needed to satisfy the requirements and giving context to the changed nodes and edges in the UI diff>
+<design narrative explaining the changes needed to realize the mockup and giving context to the changed nodes and edges in the UI diff>
