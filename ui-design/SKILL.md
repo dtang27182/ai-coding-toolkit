@@ -19,4 +19,4 @@ Choose one stable `<feature>` slug and write the design artifacts together under
 6. Complete the existing design document with links to the three graph artifacts and a narrative explaining the changes shown in the diff. In Current UI Architecture and Proposed UI Architecture, use names from the corresponding UI DSL to explain how the relevant pages and elements are organized, how they read or update content state, and how they connect through navigation and backend calls. Refer readers to the UI Mockup Reference for visual details when a mockup is supplied. Preserve the approved Requirements section. Check the diff JSON against the UI spec schema.
 7. Run `node ai-coding-toolkit/ui-design/generate/write-ui-design-manifest.mjs <path/to/feature.old.ui.dsl>` and check the manifest against its schema. Review the five artifacts for consistency.
 
-Deliver the five artifacts for design review.
+Deliver the five artifacts for design review and do not implement the design
