@@ -1,13 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "UI design manifest",
-  "description": "Absolute paths to the current UI DSL, proposed UI DSL, and change-annotated UI JSON.",
+  "description": "Absolute paths to the current UI DSL, proposed UI DSL, change-annotated UI JSON, and unified DSL diff.",
   "type": "object",
-  "required": ["oldUiDsl", "newUiDsl", "diffUiJson"],
+  "required": ["oldUiDsl", "newUiDsl", "diffUiJson", "diffUiDsl"],
   "properties": {
     "oldUiDsl": { "type": "string", "pattern": "\\.old\\.ui\\.dsl$" },
     "newUiDsl": { "type": "string", "pattern": "\\.new\\.ui\\.dsl$" },
-    "diffUiJson": { "type": "string", "pattern": "\\.diff\\.ui\\.json$" }
+    "diffUiJson": { "type": "string", "pattern": "\\.diff\\.ui\\.json$" },
+    "diffUiDsl": { "type": "string", "pattern": "\\.ui\\.diff$" }
   },
   "additionalProperties": false
 }

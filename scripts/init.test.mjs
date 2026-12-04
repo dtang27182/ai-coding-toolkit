@@ -236,7 +236,7 @@ test("installs impl-design independently and writes an implementation-only manif
   });
 });
 
-test("installs ui-design with its parser, viewer, and VS Code extension", async (t) => {
+test("installs ui-design with its parser, diff script, viewer, and VS Code extension", async (t) => {
   const repoDirectory = await createRepository(t);
   await writeFile(path.join(repoDirectory, "package.json"), '{"scripts":{"test":"existing"}}\n');
 
@@ -252,6 +252,7 @@ test("installs ui-design with its parser, viewer, and VS Code extension", async 
     "ui-spec-viewer:build": "node ai-coding-toolkit/node_modules/vite/bin/vite.js build ai-coding-toolkit/common/ui-spec/viewer",
   });
   await assert.rejects(lstat(path.join(repoDirectory, "ai-coding-toolkit/common/impl-dataflow")), { code: "ENOENT" });
+  await assert.rejects(lstat(path.join(repoDirectory, "ai-coding-toolkit/common/enriched-patch")), { code: "ENOENT" });
   await assert.rejects(lstat(path.join(repoDirectory, "ai-coding-toolkit/config.json")), { code: "ENOENT" });
   const parsed = spawnSync(process.execPath, [
     "ai-coding-toolkit/common/ui-spec/parser/parse-spec.ts",
@@ -259,6 +260,17 @@ test("installs ui-design with its parser, viewer, and VS Code extension", async 
   ], { cwd: repoDirectory, encoding: "utf8" });
   assert.equal(parsed.status, 0, parsed.stderr);
   assert.deepEqual(JSON.parse(parsed.stdout), JSON.parse(await readFile(path.join(toolkitDirectory, "common/ui-spec/ui-root.example.ui.json"), "utf8")));
+  await writeFile(path.join(repoDirectory, "before.ui.dsl"), 'page home {\n  text title { content "Before"; }\n}\n');
+  await writeFile(path.join(repoDirectory, "after.ui.dsl"), 'page home {\n  text title { content "After"; }\n}\n');
+  const diffCommand = "ai-coding-toolkit/common/ui-spec/diff-ui-spec.mjs";
+  const diff = spawnSync(process.execPath, [diffCommand, "before.ui.dsl", "after.ui.dsl", "changes.diff"], {
+    cwd: repoDirectory, encoding: "utf8",
+  });
+  assert.equal(diff.status, 0, diff.stderr);
+  const patch = await readFile(path.join(repoDirectory, "changes.diff"), "utf8");
+  assert.match(patch, /^@@ .+ @@/m);
+  assert.match(patch, /^-  text title \{ content "Before"; \}$/m);
+  assert.match(patch, /^\+  text title \{ content "After"; \}$/m);
   const build = spawnSync(process.execPath, [
     "ai-coding-toolkit/node_modules/vite/bin/vite.js", "build", "ai-coding-toolkit/common/ui-spec/viewer",
   ], { cwd: repoDirectory, encoding: "utf8" });

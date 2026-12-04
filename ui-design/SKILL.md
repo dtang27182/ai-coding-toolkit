@@ -1,6 +1,6 @@
 ---
 name: ui-design
-description: Design a change to an existing UI from a user-provided UI mockup and the codebase, producing before and after UI DSL, a change-annotated UI JSON, a manifest, and a design document.
+description: Design a change to an existing UI from a user-provided UI mockup and the codebase, producing before and after UI DSL, a unified diff, a change-annotated UI JSON, a manifest, and a design document.
 ---
 
 # UI Design
@@ -17,6 +17,6 @@ Choose one stable `<feature>` slug and write the design artifacts together under
 2. Parse both DSL files with `node ai-coding-toolkit/common/ui-spec/parser/parse-spec.ts <input.ui.dsl> <output.ui.json>` into temporary JSON files. Check that navigation targets, content-state references, backend methods, and relationship endpoints resolve; parsing does not validate those references.
 3. Build the diff JSON from the two parsed graphs. Use the proposed graph as the base and include old-only nodes and edges so deletions remain visible. Match nodes by their explicit IDs or keyed names, and edges by kind and endpoints. Mark every leaf element, content-state variable, backend method, and edge relative to the current code; classify edges independently of their endpoints. Use new properties for retained and added entries, old properties for deleted entries, and treat a rename or move as deletion plus addition when no reliable identity links the two. Preserve the enclosing loop bindings for repeated elements, including deleted elements.
 4. Create `<feature>.ui-design-doc.md` from `ai-coding-toolkit/ui-design/generate/ui-design-doc-template.md` in the chosen artifact directory, substituting `<feature>` in the title and paths. Link the supplied mockup under UI Mockup Reference and the three graph artifacts in their corresponding sections. In Current UI Architecture and Proposed UI Architecture, use names from the corresponding UI DSL to explain how the relevant pages and elements are organized, how they read or update content state, and how they connect through navigation and backend calls. In Planned Changes, explain how the changes shown in the diff realize the mockup. Refer readers to the mockup for visual details. Check the diff JSON against the UI spec schema.
-5. Run `node ai-coding-toolkit/ui-design/generate/write-ui-design-manifest.mjs <path/to/feature.old.ui.dsl>` and check the manifest against its schema. Review the five artifacts for consistency.
+5. Run `node ai-coding-toolkit/common/ui-spec/diff-ui-spec.mjs <path/to/feature.old.ui.dsl> <path/to/feature.new.ui.dsl> <path/to/feature.ui.diff>`, then run `node ai-coding-toolkit/ui-design/generate/write-ui-design-manifest.mjs <path/to/feature.old.ui.dsl>` and check the manifest against its schema. Review the six artifacts for consistency.
 
-Deliver the five artifacts for design review and do not implement the design
+Deliver the six artifacts for design review and do not implement the design

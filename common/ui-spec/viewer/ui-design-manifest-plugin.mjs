@@ -39,7 +39,7 @@ function referencePlugin(repositoryDirectory) {
       if (request.method === "GET" && url.pathname === "/__ui-spec/reference") {
         const reference = url.searchParams.get("path");
         if (reference === null || !path.isAbsolute(reference) ||
-          !(reference.endsWith(".ui.dsl") || reference.endsWith(".ui.json"))) {
+          !(reference.endsWith(".ui.dsl") || reference.endsWith(".ui.json") || reference.endsWith(".ui.diff"))) {
           response.statusCode = 400;
           response.end("Invalid UI design reference");
         } else {
@@ -80,7 +80,7 @@ export function uiDesignManifestPlugin(repositoryDirectory, toolkitDirectory) {
         const sendChange = (filePath) => {
           const relativePath = path.relative(outputDirectory, filePath);
           if (relativePath !== ".." && !relativePath.startsWith(`..${path.sep}`) && !path.isAbsolute(relativePath) &&
-            (path.basename(filePath) === "ui-design-manifest.json" || filePath.endsWith(".ui.dsl") || filePath.endsWith(".ui.json"))) {
+            (path.basename(filePath) === "ui-design-manifest.json" || filePath.endsWith(".ui.dsl") || filePath.endsWith(".ui.json") || filePath.endsWith(".ui.diff"))) {
             server.ws.send("ui-spec:file-change", { fileName: path.relative(repositoryDirectory, filePath) });
           }
         };

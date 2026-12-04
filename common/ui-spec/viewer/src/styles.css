@@ -130,6 +130,36 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
 .canvas { position: relative; flex: 1 1 auto; min-height: 0; overflow: hidden; background-color: var(--surface); background-image: radial-gradient(var(--subtle-border) 1px, transparent 1px); background-size: 22px 22px; }
 .canvas.right-dragging { cursor: grabbing; user-select: none; }
+.showing-dsl-diff :is(.counts, .dataflow-controls, .graph, .legend, .inspector, .inspector-rail, .inspector-resizer) { display: none; }
+.dsl-diff { position: absolute; inset: 0; display: flex; flex-direction: column; background: var(--surface); }
+.dsl-diff-toolbar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: flex-end; padding: 6px 14px; border-bottom: 1px solid var(--border); background: var(--header); }
+.dsl-diff-stats { display: flex; gap: 10px; margin-right: 8px; font: 12px var(--mono); }
+.dsl-diff-stats .plus { color: var(--added); }
+.dsl-diff-stats .minus { color: var(--deleted); }
+.dsl-change-counter { margin-right: 2px; color: var(--muted); font: 12px var(--mono); }
+.dsl-diff-toolbar .control-button:disabled { cursor: default; opacity: .4; }
+.dsl-diff-area { display: flex; flex: 1; min-height: 0; }
+.dsl-diff-scroll { position: relative; flex: 1; min-width: 0; overflow: auto; padding: 9px 0 28px; scrollbar-color: var(--border) var(--raised); scrollbar-width: thin; }
+.dsl-diff-row { display: grid; min-width: max-content; grid-template-columns: 44px 44px 18px minmax(0, 1fr); font: 12px/21px var(--mono); }
+.dsl-diff-row.add { background: color-mix(in oklch, var(--added) 14%, transparent); }
+.dsl-diff-row.delete { background: color-mix(in oklch, var(--deleted) 13%, transparent); }
+.dsl-line-number { padding-right: 9px; border-right: 1px solid var(--subtle-border); color: var(--muted); text-align: right; user-select: none; }
+.dsl-diff-marker { text-align: center; user-select: none; }
+.dsl-diff-row.add :is(.new-number, .dsl-diff-marker) { color: var(--added); }
+.dsl-diff-row.delete :is(.old-number, .dsl-diff-marker) { color: var(--deleted); }
+.dsl-diff-row code { display: block; padding: 0 16px 0 2px; font: inherit; white-space: pre; }
+.dsl-diff-scroll.wrap-lines .dsl-diff-row { min-width: 100%; }
+.dsl-diff-scroll.wrap-lines .dsl-diff-row code { overflow-wrap: anywhere; white-space: pre-wrap; }
+.dsl-diff-header, .dsl-diff-hunk { padding: 0 16px; color: var(--muted); font: 12px/21px var(--mono); overflow-wrap: anywhere; }
+.dsl-diff-hunk { color: var(--accent-ink); background: var(--accent-soft); }
+.dsl-diff-spacer { width: 1px; }
+.dsl-diff-minimap { position: relative; flex: 0 0 14px; padding: 0; border: 0; border-left: 1px solid var(--border); background: var(--raised); cursor: pointer; }
+.dsl-minimap-track { position: absolute; inset: 6px 0; }
+.dsl-minimap-marks > span { position: absolute; inset-inline: 3px; min-height: 2px; border-radius: 1px; }
+.dsl-minimap-marks .add { background: var(--added); }
+.dsl-minimap-marks .delete { background: var(--deleted); }
+.dsl-minimap-viewport { position: absolute; inset-inline: 0; border-block: 1px solid color-mix(in oklch, var(--bright) 35%, transparent); background: color-mix(in oklch, var(--bright) 8%, transparent); pointer-events: none; }
+.dsl-diff-message { margin: 0; padding: 24px 18px; color: var(--muted); font: 13px var(--mono); }
 .legend { position: absolute; bottom: 14px; left: 14px; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; gap: 14px; max-width: calc(100% - 28px); padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); font-size: 11px; color: var(--muted); pointer-events: none; }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .change-swatch { width: 3px; height: 12px; border-radius: 2px; }

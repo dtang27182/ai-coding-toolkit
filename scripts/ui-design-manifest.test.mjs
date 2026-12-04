@@ -6,6 +6,7 @@ import path from "node:path";
 import test from "node:test";
 import Ajv2020 from "ajv/dist/2020.js";
 
+import { parseDslDiff } from "../common/ui-spec/viewer/src/dsl-diff.ts";
 import { findDefaultUiDesignManifest, uiDesignManifestPlugin } from "../common/ui-spec/viewer/ui-design-manifest-plugin.mjs";
 import { manifestFiles } from "../common/ui-spec/viewer/src/manifest.ts";
 
@@ -21,9 +22,11 @@ test("the UI design writer links all artifacts and the viewer opens available re
   const oldUiDsl = path.join(featureDirectory, "feature.old.ui.dsl");
   const newUiDsl = path.join(featureDirectory, "feature.new.ui.dsl");
   const diffUiJson = path.join(featureDirectory, "feature.diff.ui.json");
+  const diffUiDsl = path.join(featureDirectory, "feature.ui.diff");
   const dsl = await readFile(new URL("../common/ui-spec/ui-root.example.ui.dsl", import.meta.url), "utf8");
   const spec = await readFile(new URL("../common/ui-spec/ui-root.example.ui.json", import.meta.url), "utf8");
-  await Promise.all([writeFile(oldUiDsl, dsl), writeFile(newUiDsl, dsl), writeFile(diffUiJson, spec)]);
+  await Promise.all([writeFile(oldUiDsl, dsl), writeFile(newUiDsl, dsl.replace("'none'", "'open_ai'")), writeFile(diffUiJson, spec)]);
+  execFileSync(process.execPath, [new URL("../common/ui-spec/diff-ui-spec.mjs", import.meta.url).pathname, oldUiDsl, newUiDsl, diffUiDsl]);
   execFileSync(process.execPath, [new URL("../ui-design/generate/write-ui-design-manifest.mjs", import.meta.url).pathname, oldUiDsl]);
 
   const manifestPath = path.join(featureDirectory, "ui-design-manifest.json");
@@ -31,8 +34,9 @@ test("the UI design writer links all artifacts and the viewer opens available re
   const schema = JSON.parse(await readFile(new URL("../ui-design/generate/ui-design-manifest.schema.json", import.meta.url), "utf8"));
   const validate = new Ajv2020().compile(schema);
   assert.equal(validate(manifest), true, JSON.stringify(validate.errors));
-  assert.deepEqual(manifest, { oldUiDsl, newUiDsl, diffUiJson });
-  assert.deepEqual(manifestFiles({ oldUiDsl }), [{ key: "oldUiDsl", label: "Old UI", path: oldUiDsl }]);
+  assert.deepEqual(manifest, { oldUiDsl, newUiDsl, diffUiJson, diffUiDsl });
+  assert.deepEqual(manifestFiles(manifest).map(({ path }) => path), [oldUiDsl, newUiDsl, diffUiJson, diffUiDsl]);
+  assert.deepEqual(manifestFiles({ oldUiDsl, newUiDsl, diffUiJson }).map(({ path }) => path), [oldUiDsl, newUiDsl, diffUiJson]);
   assert.equal(await findDefaultUiDesignManifest(repositoryDirectory, toolkitDirectory), manifestPath);
 
   let middleware;
@@ -52,6 +56,12 @@ test("the UI design writer links all artifacts and the viewer opens available re
   const diff = await requestReference(diffUiJson);
   assert.equal(diff.statusCode, 200);
   assert.deepEqual(JSON.parse(JSON.parse(diff.body).contents), JSON.parse(spec));
+  const patch = await requestReference(diffUiDsl);
+  assert.equal(patch.statusCode, 200);
+  assert.equal(JSON.parse(patch.body).contents, await readFile(diffUiDsl, "utf8"));
+  const rows = parseDslDiff(JSON.parse(patch.body).contents);
+  assert.deepEqual(rows.filter((row) => row.oldLine !== undefined).map((row) => row.text), dsl.trimEnd().split("\n"));
+  assert.deepEqual(rows.filter((row) => row.newLine !== undefined).map((row) => row.text), dsl.replace("'none'", "'open_ai'").trimEnd().split("\n"));
 
   await rm(newUiDsl);
   const missing = await requestReference(newUiDsl);
@@ -79,8 +89,9 @@ test("the UI design writer links all artifacts and the viewer opens available re
   handlers.get("change")(manifestPath);
   handlers.get("change")(oldUiDsl);
   handlers.get("unlink")(diffUiJson);
+  handlers.get("change")(diffUiDsl);
   handlers.get("change")(path.join(repositoryDirectory, "unrelated.ui.json"));
-  assert.deepEqual(updates, [manifestPath, oldUiDsl, diffUiJson].map((file) => ({
+  assert.deepEqual(updates, [manifestPath, oldUiDsl, diffUiJson, diffUiDsl].map((file) => ({
     event: "ui-spec:file-change",
     payload: { fileName: path.relative(repositoryDirectory, file) },
   })));

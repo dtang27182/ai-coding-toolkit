@@ -2,6 +2,7 @@ const FILES = [
   { key: 'oldUiDsl', label: 'Old UI', suffix: '.old.ui.dsl' },
   { key: 'newUiDsl', label: 'New UI', suffix: '.new.ui.dsl' },
   { key: 'diffUiJson', label: 'Diff', suffix: '.diff.ui.json' },
+  { key: 'diffUiDsl', label: 'DSL Diff', suffix: '.ui.diff' },
 ] as const
 
 export type ManifestTab = typeof FILES[number]['key']

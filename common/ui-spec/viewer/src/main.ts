@@ -1,5 +1,6 @@
 import type { ChangeType, Spec } from '../../parser/parser.ts'
 import exampleSpec from '../../ui-root.example.ui.json?raw'
+import { mountDslDiff } from './dsl-diff.ts'
 import { deriveModel, fieldPath, isElementGroup, pageOf, type ElementNode, type FieldNode, type Model, type StateNode } from './model.ts'
 import { connectedFields, visibleModel } from './filter.ts'
 import { drawableEdges, drawableRelationships, type DrawEdge, type Layer, type Side } from './edges.ts'
@@ -53,8 +54,9 @@ app.innerHTML = `
     <div class="canvas" data-canvas>
       <div class="graph" data-graph></div>
       <div class="legend" data-legend></div>
+      <section class="dsl-diff" data-dsl-diff aria-label="UI DSL diff" hidden></section>
       <div class="status-banner" data-status hidden></div>
-      <div class="drop-overlay" data-drop hidden>Drop a UI design manifest, .ui.json, or .ui.dsl file</div>
+      <div class="drop-overlay" data-drop hidden>Drop a UI design manifest, .ui.json, .ui.dsl, .diff, or .patch file</div>
     </div>
     <button class="inspector-rail" data-toggle-inspector aria-label="Show inspector" title="Show inspector"><span class="inspector-rail-chevron">‹</span><span class="inspector-rail-label">Inspector</span></button>
     <div class="inspector-resizer" data-inspector-resizer role="separator" aria-label="Resize inspector" aria-orientation="vertical" tabindex="0"><button class="inspector-collapse" data-toggle-inspector aria-label="Hide inspector" title="Hide inspector">›</button></div>
@@ -65,12 +67,15 @@ app.innerHTML = `
 const $ = <T extends Element>(selector: string) => app.querySelector<T>(selector)!
 const graph = $<HTMLDivElement>('[data-graph]')
 const canvas = $<HTMLDivElement>('[data-canvas]')
+const dslDiff = $<HTMLElement>('[data-dsl-diff]')
+const patchViewer = mountDslDiff(dslDiff)
+const fileLabel = $<HTMLElement>('[data-file-name]')
 const layersEl = $<HTMLDivElement>('[data-layers]')
 const statusEl = $<HTMLDivElement>('[data-status]')
 const unchangedButton = $<HTMLButtonElement>('[data-toggle-unchanged]')
 const pagesButton = $<HTMLButtonElement>('[data-toggle-pages]')
 const stateButton = $<HTMLButtonElement>('[data-toggle-state]')
-interface OpenTab extends ManifestFile { spec: Spec; fileName: string }
+type OpenTab = ManifestFile & { fileName: string } & ({ spec: Spec } | { patch: string })
 
 const initialSpec = JSON.parse(exampleSpec) as Spec
 const initialModel = deriveModel(initialSpec)
@@ -110,9 +115,7 @@ function load(model: Model, fileName: string) {
   view.showUnchanged = !hasChangeTypes
   unchangedButton.hidden = !hasChangeTypes
   renderUnchangedButton()
-  const fileLabel = $<HTMLElement>('[data-file-name]')
-  fileLabel.textContent = fileName
-  fileLabel.title = fileName
+  setFileName(fileName)
   $('[data-spec-id]').textContent = model.id
   $('[data-spec-counts]').textContent = `${model.pages.length} pages · ${model.elements.filter((e) => !isElementGroup(e.kind)).length} elements · ${model.methods.length} API methods · ${model.state.length} content-state vars · ${model.fields.length} inner fields`
   render()
@@ -128,8 +131,24 @@ function renderTabs() {
 }
 
 function showSpec(spec: Spec, fileName: string) {
+  app.classList.remove('showing-dsl-diff')
+  dslDiff.hidden = true
   view.description = spec.description
   load(deriveModel(spec), fileName)
+}
+
+function showDslDiff(patch: string, fileName: string) {
+  const preserveScroll = !dslDiff.hidden && fileLabel.textContent === fileName
+  app.classList.add('showing-dsl-diff')
+  setFileName(fileName)
+  $('[data-spec-id]').textContent = 'DSL Diff'
+  dslDiff.hidden = false
+  patchViewer.show(patch, preserveScroll)
+}
+
+function setFileName(fileName: string) {
+  fileLabel.textContent = fileName
+  fileLabel.title = fileName
 }
 
 function selectTab(key: ManifestTab) {
@@ -137,7 +156,11 @@ function selectTab(key: ManifestTab) {
   if (tab !== undefined) {
     view.activeTab = key
     renderTabs()
-    showSpec(tab.spec, tab.fileName)
+    if ('patch' in tab) {
+      showDslDiff(tab.patch, tab.fileName)
+    } else {
+      showSpec(tab.spec, tab.fileName)
+    }
   }
 }
 
@@ -680,7 +703,7 @@ async function readSpecFile(file: File): Promise<Spec> {
 
 async function openManifest(value: unknown, fileName: string, defaultOpen = false) {
   const references = manifestFiles(value)
-  const files = await Promise.all(references.map(async (reference) => {
+  const files = await Promise.all(references.map(async (reference): Promise<OpenTab | undefined> => {
     const response = await fetch(`/__ui-spec/reference?path=${encodeURIComponent(reference.path)}`)
     if (response.status === 404) {
       return undefined
@@ -688,7 +711,9 @@ async function openManifest(value: unknown, fileName: string, defaultOpen = fals
       throw new Error(`${reference.path}: ${await response.text()}`)
     } else {
       const file = await response.json() as { fileName: string; contents: string }
-      return { ...reference, fileName: file.fileName, spec: parseJsonSpec(file.contents) }
+      return reference.key === 'diffUiDsl'
+        ? { ...reference, fileName: file.fileName, patch: file.contents }
+        : { ...reference, fileName: file.fileName, spec: parseJsonSpec(file.contents) }
     }
   }))
   const available = files.filter((file): file is OpenTab => file !== undefined)
@@ -708,12 +733,15 @@ async function loadFile(file: File, fileName = file.name) {
     if (file.name.endsWith('ui-design-manifest.json')) {
       await openManifest(JSON.parse(await file.text()), fileName)
     } else {
-      const spec = await readSpecFile(file)
+      if (file.name.endsWith('.diff') || file.name.endsWith('.patch')) {
+        showDslDiff(await file.text(), fileName)
+      } else {
+        showSpec(await readSpecFile(file), fileName)
+      }
       view.tabs = []
       view.activeTab = null
       view.manifestName = null
       renderTabs()
-      showSpec(spec, fileName)
       showStatus(null)
     }
   } catch (error) {
@@ -760,7 +788,7 @@ $<HTMLInputElement>('[data-open]').addEventListener('change', (event) => {
 })
 const dropOverlay = $<HTMLDivElement>('[data-drop]')
 canvas.addEventListener('dragover', (event) => { event.preventDefault(); dropOverlay.hidden = false })
-canvas.addEventListener('dragleave', (event) => { if (event.target === canvas || event.target === dropOverlay) dropOverlay.hidden = true })
+canvas.addEventListener('dragleave', (event) => { if (!canvas.contains(event.relatedTarget as Node | null)) dropOverlay.hidden = true })
 canvas.addEventListener('drop', (event) => {
   event.preventDefault()
   dropOverlay.hidden = true
@@ -843,7 +871,7 @@ graph.addEventListener('pointerover', (event) => {
 graph.addEventListener('pointerleave', () => setHover(null))
 
 canvas.addEventListener('pointerdown', (event) => {
-  if (event.button === 2) {
+  if (event.button === 2 && dslDiff.hidden) {
     drag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, tx: view.tx, ty: view.ty }
     canvas.setPointerCapture(event.pointerId)
     canvas.classList.add('right-dragging')
@@ -870,8 +898,9 @@ canvas.addEventListener('pointercancel', (event) => {
     drag = null
   }
 })
-canvas.addEventListener('contextmenu', (event) => event.preventDefault())
+canvas.addEventListener('contextmenu', (event) => { if (dslDiff.hidden) event.preventDefault() })
 canvas.addEventListener('wheel', (event) => {
+  if (!dslDiff.hidden) return
   event.preventDefault()
   const r = canvas.getBoundingClientRect()
   const mx = event.clientX - r.left
@@ -897,4 +926,4 @@ $('[data-zoom]').addEventListener('click', (event) => {
 
 load(view.model, 'common/ui-spec/ui-root.example.ui.json')
 void openDefaultFile()
-void document.fonts.ready.then(() => { render(); fit() })
+void document.fonts.ready.then(() => { if (dslDiff.hidden) { render(); fit() } })

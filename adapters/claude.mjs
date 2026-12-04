@@ -19,6 +19,7 @@ const claudeFrontmatter = {
   "ui-design": [
     "allowed-tools:",
     "  - Bash(node ai-coding-toolkit/common/ui-spec/parser/parse-spec.ts *)",
+    "  - Bash(node ai-coding-toolkit/common/ui-spec/diff-ui-spec.mjs *)",
   ],
   "enrich-diff": [
     "context: fork",

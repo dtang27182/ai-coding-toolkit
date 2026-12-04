@@ -14,6 +14,7 @@
     "hld-visualizer": "vite common/hld/visualizer",
     "diff-visualizer": "vite enrich-diff/visualizer",
     "parse-ui-spec": "node common/ui-spec/parser/parse-spec.ts",
+    "diff-ui-spec": "node common/ui-spec/diff-ui-spec.mjs",
     "ui-spec-viewer": "vite common/ui-spec/viewer",
     "ui-spec-viewer:build": "vite build common/ui-spec/viewer"
   },

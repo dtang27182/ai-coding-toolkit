@@ -62,7 +62,7 @@ Each target repository has its own files and output configuration and works inde
 
 ## Design a UI Change
 
-Use `$ui-design` with a UI mockup you provide and an existing codebase to produce before and after `.ui.dsl` designs, a change-annotated `.diff.ui.json`, and a UI design document. The skill and supporting format live in `ui-design/` and `common/ui-spec/`. Install them alone with:
+Use `$ui-design` with a UI mockup you provide and an existing codebase to produce before and after `.ui.dsl` designs, a unified `.ui.diff`, a change-annotated `.diff.ui.json`, a manifest, and a UI design document. The skill and supporting format live in `ui-design/` and `common/ui-spec/`. Install them alone with:
 
 ```sh
 npm run install:ui-design -- /path/to/code-repo
@@ -76,6 +76,14 @@ npm run ui-spec-viewer
 ```
 
 The parser includes content-state variables and `nav`, `dataflow`, and `methodCall` relationships in the JSON. The viewer reads those relationships from the file.
+
+Compare two `.ui.dsl` files with Git and open the full-context unified diff in VS Code.
+
+```sh
+npm run diff-ui-spec -- before.ui.dsl after.ui.dsl changes.diff
+```
+
+VS Code highlights `.diff` and `.patch` files automatically. Identical inputs produce an empty diff file.
 
 Use `content "Signed in as ", authenticated_provider;` for values an element displays directly. Use `derived_content chat_transcript;` for inputs to stateless display logic. Both declarations accept comma-separated lists of quoted strings and references to Content State or loop items, including dotted paths.
 
