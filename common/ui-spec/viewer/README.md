@@ -17,7 +17,7 @@ npm run ui-spec-viewer        # dev server, opens the newest UI design manifest 
 npm run ui-spec-viewer:build  # static build into common/ui-spec/viewer/dist
 ```
 
-The dev server searches recursively under `outputDirectory` in `config.json` for `ui-design-manifest.json` and opens the newest by modification time. It refreshes the design when a manifest or referenced UI file under that directory changes. **Old UI**, **New UI**, and **Diff** show the graphs. **DSL Diff** shows unchanged lines as well as additions and deletions from the generated `.ui.diff`. It includes old and new line numbers, previous and next change controls, a minimap, and line wrapping. Tabs appear when their referenced files are available. If no manifest exists, the viewer opens the newest `.ui.diff.json` or `.diff.ui.json`, then the bundled example. Use **Open file** or drag and drop to open a manifest, an individual `.ui.json` or `.ui.dsl` spec, or a `.diff` or `.patch` file. The viewer converts DSL through the existing parser when served by Vite. The static build opens individual JSON and diff files.
+The dev server searches recursively under `outputDirectory` in `config.json` for `ui-design-manifest.json` and opens the newest by modification time. It refreshes the design when a manifest or referenced UI file under that directory changes. The header has three tabs: **Old UI**, **New UI**, and **Diff**. The **Graph** / **Text** switch at the left of the toolbar picks how the tab is shown, and the choice is kept when you switch tabs. Old UI and New UI draw the graph from their `.ui.dsl` file and show that file's source, with line numbers, as text. Diff draws the `.diff.ui.json` graph and shows the generated `.ui.diff` as text: unchanged lines as well as additions and deletions, with old and new line numbers, previous and next change controls, a minimap, and line wrapping. The toolbar shows the controls for the current mode. A tab appears when at least one of its files is available, and a mode whose file is missing is disabled. An opened `.ui.dsl` file can also be shown as text; an opened `.ui.json` is graph only, and a `.diff` or `.patch` is text only. If no manifest exists, the viewer opens the newest `.ui.diff.json` or `.diff.ui.json`, then the bundled example. Use **Open file** or drag and drop to open a manifest, an individual `.ui.json` or `.ui.dsl` spec, or a `.diff` or `.patch` file. The viewer converts DSL through the existing parser when served by Vite. The static build opens individual JSON and diff files.
 
 ## Code
 
@@ -26,6 +26,8 @@ The dev server searches recursively under `outputDirectory` in `config.json` for
 - `src/edges.ts`: reroutes edges into collapsed pages and merges them. Pure, no DOM.
 - `src/route.ts`: obstacle-aware edge routing. Pure, no DOM.
 - `src/inspector.ts`: inspector panel markup for a selected node or edge. Pure, no DOM.
-- `src/main.ts`: layout, SVG edge drawing, collapse, focus, inspector, pan and zoom.
+- `src/main.ts`: tabs, the graph/text switch, layout, SVG edge drawing, collapse, focus, inspector, pan and zoom.
+- `src/dsl-diff.ts`: the text view, for a `.ui.diff` or a single `.ui.dsl` file.
+- `src/manifest.ts`: reads a UI design manifest and maps its files to the Old UI, New UI and Diff tabs.
 
 Tests are in `scripts/ui-spec-viewer.test.ts`.

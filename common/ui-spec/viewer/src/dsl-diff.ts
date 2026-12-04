@@ -33,15 +33,25 @@ export function parseDslDiff(patch: string): DiffRow[] {
   return rows
 }
 
-export function mountDslDiff(panel: HTMLElement) {
-  panel.innerHTML = `
-    <div class="dsl-diff-toolbar" role="toolbar" aria-label="DSL diff controls">
+const escapeHtml = (text: string) => text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+
+/**
+ * Text view for a UI DSL diff or a single UI DSL file. The toolbar goes into
+ * toolbarHost (the panel itself when none is given).
+ */
+export function mountDslDiff(panel: HTMLElement, toolbarHost: HTMLElement = panel) {
+  const toolbar = document.createElement('div')
+  toolbar.className = 'dsl-diff-toolbar'
+  toolbar.setAttribute('role', 'toolbar')
+  toolbar.setAttribute('aria-label', 'Text view controls')
+  toolbar.innerHTML = `
+      <span class="dsl-line-count"></span>
       <div class="dsl-diff-stats"><span class="plus"></span><span class="minus"></span></div>
       <span class="dsl-change-counter" aria-live="polite"></span>
       <button class="control-button" type="button" data-previous title="Previous change">↑ Prev</button>
       <button class="control-button" type="button" data-next title="Next change">↓ Next</button>
-      <button class="control-button" type="button" data-wrap aria-pressed="false" title="Wrap long lines (Alt/Option+Z)">Wrap</button>
-    </div>
+      <button class="control-button" type="button" data-wrap aria-pressed="false" title="Wrap long lines (Alt/Option+Z)">Wrap</button>`
+  panel.innerHTML = `
     <div class="dsl-diff-area">
       <div class="dsl-diff-scroll" tabindex="0" role="region" aria-label="Diff lines">
         <div class="dsl-diff-content"></div>
@@ -54,8 +64,10 @@ export function mountDslDiff(panel: HTMLElement) {
         </span>
       </button>
     </div>`
+  if (toolbarHost === panel) panel.prepend(toolbar)
+  else toolbarHost.append(toolbar)
 
-  const select = <T extends HTMLElement>(selector: string) => panel.querySelector<T>(selector)!
+  const select = <T extends HTMLElement>(selector: string) => (panel.querySelector<T>(selector) ?? toolbar.querySelector<T>(selector))!
   const scroll = select('.dsl-diff-scroll')
   const content = select('.dsl-diff-content')
   const spacer = select('.dsl-diff-spacer')
@@ -135,8 +147,14 @@ export function mountDslDiff(panel: HTMLElement) {
   })
   new ResizeObserver(fit).observe(scroll)
 
+  function setSourceMode(source: boolean) {
+    panel.classList.toggle('source-mode', source)
+    toolbar.classList.toggle('source-mode', source)
+  }
+
   function show(patch: string, preserveScroll: boolean) {
     const { scrollTop, scrollLeft } = scroll
+    setSourceMode(false)
     const rows = parseDslDiff(patch)
     let added = 0
     let removed = 0
@@ -144,7 +162,7 @@ export function mountDslDiff(panel: HTMLElement) {
     const isChange = (row?: DiffRow) => row?.kind === 'add' || row?.kind === 'delete'
 
     content.innerHTML = rows.map((row, index) => {
-      const text = row.text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+      const text = escapeHtml(row.text)
       if (row.kind === 'header' || row.kind === 'hunk') {
         return `<div class="dsl-diff-${row.kind}">${text}</div>`
       } else {
@@ -174,5 +192,22 @@ export function mountDslDiff(panel: HTMLElement) {
     fit()
   }
 
-  return { show }
+  /** Shows one UI DSL file with line numbers, without change navigation. */
+  function showSource(source: string, preserveScroll: boolean) {
+    const { scrollTop, scrollLeft } = scroll
+    setSourceMode(true)
+    const lines = source.replace(/\r?\n$/, '').split(/\r?\n/)
+    content.innerHTML = lines.map((line, index) => `<div class="dsl-diff-row source">
+          <span class="dsl-line-number">${index + 1}</span>
+          <code>${escapeHtml(line) || '&nbsp;'}</code>
+        </div>`).join('')
+    changeStarts = []
+    marks.innerHTML = ''
+    minimap.hidden = true
+    select('.dsl-line-count').textContent = `${lines.length} lines`
+    scroll.scrollTo(preserveScroll ? scrollLeft : 0, preserveScroll ? scrollTop : 0)
+    fit()
+  }
+
+  return { show, showSource, toolbar }
 }

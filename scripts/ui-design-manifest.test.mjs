@@ -8,7 +8,7 @@ import Ajv2020 from "ajv/dist/2020.js";
 
 import { parseDslDiff } from "../common/ui-spec/viewer/src/dsl-diff.ts";
 import { findDefaultUiDesignManifest, uiDesignManifestPlugin } from "../common/ui-spec/viewer/ui-design-manifest-plugin.mjs";
-import { manifestFiles } from "../common/ui-spec/viewer/src/manifest.ts";
+import { VIEW_TABS, manifestFiles } from "../common/ui-spec/viewer/src/manifest.ts";
 
 test("the UI design writer links all artifacts and the viewer opens available references", async (t) => {
   const repositoryDirectory = await mkdtemp(path.join(os.tmpdir(), "ui-design-manifest-"));
@@ -37,6 +37,11 @@ test("the UI design writer links all artifacts and the viewer opens available re
   assert.deepEqual(manifest, { oldUiDsl, newUiDsl, diffUiJson, diffUiDsl });
   assert.deepEqual(manifestFiles(manifest).map(({ path }) => path), [oldUiDsl, newUiDsl, diffUiJson, diffUiDsl]);
   assert.deepEqual(manifestFiles({ oldUiDsl, newUiDsl, diffUiJson }).map(({ path }) => path), [oldUiDsl, newUiDsl, diffUiJson]);
+  assert.deepEqual(VIEW_TABS.map(({ label, graph, text }) => [label, manifest[graph], manifest[text]]), [
+    ["Old UI", oldUiDsl, oldUiDsl],
+    ["New UI", newUiDsl, newUiDsl],
+    ["Diff", diffUiJson, diffUiDsl],
+  ]);
   assert.equal(await findDefaultUiDesignManifest(repositoryDirectory, toolkitDirectory), manifestPath);
 
   let middleware;
@@ -53,12 +58,14 @@ test("the UI design writer links all artifacts and the viewer opens available re
   const converted = await requestReference(oldUiDsl);
   assert.equal(converted.statusCode, 200);
   assert.deepEqual(JSON.parse(JSON.parse(converted.body).contents), JSON.parse(spec));
+  assert.equal(JSON.parse(converted.body).source, await readFile(oldUiDsl, "utf8"));
   const diff = await requestReference(diffUiJson);
   assert.equal(diff.statusCode, 200);
   assert.deepEqual(JSON.parse(JSON.parse(diff.body).contents), JSON.parse(spec));
   const patch = await requestReference(diffUiDsl);
   assert.equal(patch.statusCode, 200);
   assert.equal(JSON.parse(patch.body).contents, await readFile(diffUiDsl, "utf8"));
+  assert.equal(JSON.parse(patch.body).source, undefined);
   const rows = parseDslDiff(JSON.parse(patch.body).contents);
   assert.deepEqual(rows.filter((row) => row.oldLine !== undefined).map((row) => row.text), dsl.trimEnd().split("\n"));
   assert.deepEqual(rows.filter((row) => row.newLine !== undefined).map((row) => row.text), dsl.replace("'none'", "'open_ai'").trimEnd().split("\n"));

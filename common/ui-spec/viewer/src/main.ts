@@ -7,7 +7,7 @@ import { drawableEdges, drawableRelationships, type DrawEdge, type Layer, type S
 import { Router, bezierControls, bezierPoint, combLanes, roundedPath, separate, stub, type Point, type Port, type Rect } from './route.ts'
 import './styles.css'
 import { renderBackend, renderEdge, renderNode, renderOverview } from './inspector.ts'
-import { manifestFiles, type ManifestFile, type ManifestTab } from './manifest.ts'
+import { VIEW_TABS, manifestFiles, type ManifestTab, type ViewMode, type ViewTab } from './manifest.ts'
 
 /** Direction badge and tint for each io value. */
 const IO: Record<string, [string, string]> = {
@@ -36,17 +36,24 @@ app.innerHTML = `
       <div class="view-navigation" data-spec-tabs role="tablist" aria-label="UI design files" hidden></div>
       <label class="open-button">Open file<input type="file" data-open hidden></label>
     </header>
-    <div class="dataflow-controls">
-      <div class="layers" data-layers></div>
-      <button class="control-button" data-toggle-unchanged hidden></button>
-      <button class="control-button" data-toggle-pages></button>
-      <button class="control-button" data-toggle-state></button>
-      <div class="view-controls">
-        <span class="interaction-hint">Wheel to zoom · right-drag to pan</span>
-        <div class="zoom-controls" data-zoom>
-          <button class="zoom-button" data-z="out" aria-label="Zoom out">−</button>
-          <button class="zoom-button" data-z="fit">Fit</button>
-          <button class="zoom-button" data-z="in" aria-label="Zoom in">+</button>
+    <div class="dataflow-controls" data-controls>
+      <div class="mode-switch" data-mode-switch role="radiogroup" aria-label="View as">
+        <button class="mode-button" type="button" data-mode="graph" role="radio" aria-checked="true" title="Graph view"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" aria-hidden="true"><rect x="1" y="1" width="4.5" height="3.5" rx="1"/><rect x="8.5" y="1" width="4.5" height="3.5" rx="1"/><rect x="4.75" y="9.5" width="4.5" height="3.5" rx="1"/><path d="M3.25 4.5v2.5h7.5V4.5M7 7v2.5"/></svg>Graph</button>
+        <button class="mode-button" type="button" data-mode="text" role="radio" aria-checked="false" title="Text view"><svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" aria-hidden="true"><path d="M2 3h10M2 6h7M4 9h8M4 12h5"/></svg>Text</button>
+      </div>
+      <span class="toolbar-divider" aria-hidden="true"></span>
+      <div class="graph-controls">
+        <div class="layers" data-layers></div>
+        <button class="control-button" data-toggle-unchanged hidden></button>
+        <button class="control-button" data-toggle-pages></button>
+        <button class="control-button" data-toggle-state></button>
+        <div class="view-controls">
+          <span class="interaction-hint">Wheel to zoom · right-drag to pan</span>
+          <div class="zoom-controls" data-zoom>
+            <button class="zoom-button" data-z="out" aria-label="Zoom out">−</button>
+            <button class="zoom-button" data-z="fit">Fit</button>
+            <button class="zoom-button" data-z="in" aria-label="Zoom in">+</button>
+          </div>
         </div>
       </div>
     </div>
@@ -68,14 +75,20 @@ const $ = <T extends Element>(selector: string) => app.querySelector<T>(selector
 const graph = $<HTMLDivElement>('[data-graph]')
 const canvas = $<HTMLDivElement>('[data-canvas]')
 const dslDiff = $<HTMLElement>('[data-dsl-diff]')
-const patchViewer = mountDslDiff(dslDiff)
+const patchViewer = mountDslDiff(dslDiff, $<HTMLElement>('[data-controls]'))
+patchViewer.toolbar.hidden = true
 const fileLabel = $<HTMLElement>('[data-file-name]')
 const layersEl = $<HTMLDivElement>('[data-layers]')
 const statusEl = $<HTMLDivElement>('[data-status]')
 const unchangedButton = $<HTMLButtonElement>('[data-toggle-unchanged]')
 const pagesButton = $<HTMLButtonElement>('[data-toggle-pages]')
 const stateButton = $<HTMLButtonElement>('[data-toggle-state]')
-type OpenTab = ManifestFile & { fileName: string } & ({ spec: Spec } | { patch: string })
+/** What one tab, or one opened file, can show: a spec graph, a text view, or both. */
+interface Doc {
+  graph?: { spec: Spec; fileName: string }
+  text?: { kind: 'dsl' | 'patch'; source: string; fileName: string }
+}
+interface OpenTab { key: ViewTab; label: string; doc: Doc }
 
 const initialSpec = JSON.parse(exampleSpec) as Spec
 const initialModel = deriveModel(initialSpec)
@@ -101,7 +114,12 @@ const view = {
   ty: 0,
   drawn: [] as Drawn[],
   tabs: [] as OpenTab[],
-  activeTab: null as ManifestTab | null,
+  activeTab: null as ViewTab | null,
+  /** Graph or text; kept when switching tabs. */
+  mode: 'graph' as ViewMode,
+  doc: { graph: { spec: initialSpec, fileName: 'common/ui-spec/ui-root.example.ui.json' } } as Doc,
+  /** The spec the graph was last built from, so returning from text keeps its layout. */
+  loadedSpec: null as Spec | null,
   manifestName: null as string | null,
 }
 
@@ -127,23 +145,59 @@ function renderTabs() {
   const tabsEl = $<HTMLElement>('[data-spec-tabs]')
   tabsEl.hidden = view.tabs.length === 0
   tabsEl.title = view.manifestName ?? ''
-  tabsEl.innerHTML = view.tabs.map((tab) => `<button class="view-button" data-spec-tab="${tab.key}" role="tab" aria-selected="${view.activeTab === tab.key}" title="${esc(tab.fileName)}">${tab.label}</button>`).join('')
+  tabsEl.innerHTML = view.tabs.map((tab) => {
+    const files = [...new Set([tab.doc.graph?.fileName, tab.doc.text?.fileName].filter((name) => name !== undefined))].join('\n')
+    return `<button class="view-button" data-spec-tab="${tab.key}" role="tab" aria-selected="${view.activeTab === tab.key}" title="${esc(files)}">${tab.label}</button>`
+  }).join('')
+}
+
+/** The mode the current document is shown in: the chosen one when the document has it. */
+function shownMode(doc: Doc): ViewMode {
+  return view.mode === 'text' ? (doc.text ? 'text' : 'graph') : (doc.graph ? 'graph' : 'text')
+}
+
+function renderModeSwitch(mode: ViewMode, doc: Doc) {
+  for (const button of app.querySelectorAll<HTMLButtonElement>('[data-mode]')) {
+    const buttonMode = button.dataset.mode as ViewMode
+    button.setAttribute('aria-checked', String(buttonMode === mode))
+    button.disabled = buttonMode === 'graph' ? !doc.graph : !doc.text
+  }
+}
+
+function showDoc(doc: Doc) {
+  view.doc = doc
+  const mode = shownMode(doc)
+  renderModeSwitch(mode, doc)
+  if (mode === 'graph' && doc.graph) {
+    showSpec(doc.graph.spec, doc.graph.fileName)
+  } else if (doc.text) {
+    showText(doc.text, doc.graph?.spec.id)
+  }
 }
 
 function showSpec(spec: Spec, fileName: string) {
-  app.classList.remove('showing-dsl-diff')
+  app.classList.remove('showing-text')
   dslDiff.hidden = true
-  view.description = spec.description
-  load(deriveModel(spec), fileName)
+  patchViewer.toolbar.hidden = true
+  if (spec === view.loadedSpec) {
+    setFileName(fileName)
+    $('[data-spec-id]').textContent = view.model.id
+  } else {
+    view.loadedSpec = spec
+    view.description = spec.description
+    load(deriveModel(spec), fileName)
+  }
 }
 
-function showDslDiff(patch: string, fileName: string) {
-  const preserveScroll = !dslDiff.hidden && fileLabel.textContent === fileName
-  app.classList.add('showing-dsl-diff')
-  setFileName(fileName)
-  $('[data-spec-id]').textContent = 'DSL Diff'
+function showText(text: NonNullable<Doc['text']>, specId?: string) {
+  const preserveScroll = !dslDiff.hidden && fileLabel.textContent === text.fileName
+  app.classList.add('showing-text')
+  setFileName(text.fileName)
+  $('[data-spec-id]').textContent = text.kind === 'patch' ? 'DSL Diff' : specId ?? text.fileName
   dslDiff.hidden = false
-  patchViewer.show(patch, preserveScroll)
+  patchViewer.toolbar.hidden = false
+  if (text.kind === 'patch') patchViewer.show(text.source, preserveScroll)
+  else patchViewer.showSource(text.source, preserveScroll)
 }
 
 function setFileName(fileName: string) {
@@ -151,16 +205,12 @@ function setFileName(fileName: string) {
   fileLabel.title = fileName
 }
 
-function selectTab(key: ManifestTab) {
+function selectTab(key: ViewTab) {
   const tab = view.tabs.find((item) => item.key === key)
   if (tab !== undefined) {
     view.activeTab = key
     renderTabs()
-    if ('patch' in tab) {
-      showDslDiff(tab.patch, tab.fileName)
-    } else {
-      showSpec(tab.spec, tab.fileName)
-    }
+    showDoc(tab.doc)
   }
 }
 
@@ -703,25 +753,35 @@ async function readSpecFile(file: File): Promise<Spec> {
 
 async function openManifest(value: unknown, fileName: string, defaultOpen = false) {
   const references = manifestFiles(value)
-  const files = await Promise.all(references.map(async (reference): Promise<OpenTab | undefined> => {
+  const files = new Map<ManifestTab, { fileName: string; contents: string; source?: string }>()
+  await Promise.all(references.map(async (reference) => {
     const response = await fetch(`/__ui-spec/reference?path=${encodeURIComponent(reference.path)}`)
     if (response.status === 404) {
-      return undefined
+      return
     } else if (!response.ok) {
       throw new Error(`${reference.path}: ${await response.text()}`)
     } else {
-      const file = await response.json() as { fileName: string; contents: string }
-      return reference.key === 'diffUiDsl'
-        ? { ...reference, fileName: file.fileName, patch: file.contents }
-        : { ...reference, fileName: file.fileName, spec: parseJsonSpec(file.contents) }
+      files.set(reference.key, await response.json() as { fileName: string; contents: string; source?: string })
     }
   }))
-  const available = files.filter((file): file is OpenTab => file !== undefined)
-  if (available.length === 0) throw new Error('UI design manifest has no available UI files')
+  if (files.size === 0) throw new Error('UI design manifest has no available UI files')
+  const tabs = VIEW_TABS.map((tab): OpenTab => {
+    const graph = files.get(tab.graph)
+    const text = files.get(tab.text)
+    const textSource = tab.text === 'diffUiDsl' ? text?.contents : text?.source
+    return {
+      key: tab.key,
+      label: tab.label,
+      doc: {
+        graph: graph && { spec: parseJsonSpec(graph.contents), fileName: graph.fileName },
+        text: text && textSource !== undefined ? { kind: tab.text === 'diffUiDsl' ? 'patch' : 'dsl', source: textSource, fileName: text.fileName } : undefined,
+      },
+    }
+  }).filter((tab) => tab.doc.graph !== undefined || tab.doc.text !== undefined)
   if (!defaultOpen || !openedManually) {
-    const activeTab = view.manifestName === fileName && available.some((file) => file.key === view.activeTab)
-      ? view.activeTab! : (available.find((file) => file.key === 'diffUiJson') ?? available[0]).key
-    view.tabs = available
+    const activeTab = view.manifestName === fileName && tabs.some((tab) => tab.key === view.activeTab)
+      ? view.activeTab! : (tabs.find((tab) => tab.key === 'diff') ?? tabs[0]).key
+    view.tabs = tabs
     view.manifestName = fileName
     selectTab(activeTab)
     showStatus(null)
@@ -733,15 +793,19 @@ async function loadFile(file: File, fileName = file.name) {
     if (file.name.endsWith('ui-design-manifest.json')) {
       await openManifest(JSON.parse(await file.text()), fileName)
     } else {
+      let doc: Doc
       if (file.name.endsWith('.diff') || file.name.endsWith('.patch')) {
-        showDslDiff(await file.text(), fileName)
+        doc = { text: { kind: 'patch', source: await file.text(), fileName } }
+      } else if (file.name.endsWith('.ui.dsl')) {
+        doc = { graph: { spec: await readSpecFile(file), fileName }, text: { kind: 'dsl', source: await file.text(), fileName } }
       } else {
-        showSpec(await readSpecFile(file), fileName)
+        doc = { graph: { spec: await readSpecFile(file), fileName } }
       }
       view.tabs = []
       view.activeTab = null
       view.manifestName = null
       renderTabs()
+      showDoc(doc)
       showStatus(null)
     }
   } catch (error) {
@@ -775,7 +839,15 @@ import.meta.hot?.on('ui-spec:file-change', () => {
 
 $<HTMLElement>('[data-spec-tabs]').addEventListener('click', (event) => {
   const tab = (event.target as Element).closest<HTMLElement>('[data-spec-tab]')
-  if (tab) selectTab(tab.dataset.specTab as ManifestTab)
+  if (tab) selectTab(tab.dataset.specTab as ViewTab)
+})
+
+$<HTMLElement>('[data-mode-switch]').addEventListener('click', (event) => {
+  const button = (event.target as Element).closest<HTMLButtonElement>('[data-mode]')
+  if (button && !button.disabled) {
+    view.mode = button.dataset.mode as ViewMode
+    showDoc(view.doc)
+  }
 })
 
 $<HTMLInputElement>('[data-open]').addEventListener('change', (event) => {
@@ -924,6 +996,6 @@ $('[data-zoom]').addEventListener('click', (event) => {
   setTransform()
 })
 
-load(view.model, 'common/ui-spec/ui-root.example.ui.json')
+showDoc(view.doc)
 void openDefaultFile()
 void document.fonts.ready.then(() => { if (dslDiff.hidden) { render(); fit() } })

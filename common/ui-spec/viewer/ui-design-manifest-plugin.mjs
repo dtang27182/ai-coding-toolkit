@@ -45,9 +45,11 @@ function referencePlugin(repositoryDirectory) {
         } else {
           try {
             const source = await readFile(reference, "utf8");
-            const contents = reference.endsWith(".ui.dsl") ? JSON.stringify(parseSpec(source)) : source;
+            const fileName = path.relative(repositoryDirectory, reference);
+            // A DSL file is sent parsed for the graph and as its own text for the text view.
+            const body = reference.endsWith(".ui.dsl") ? { fileName, contents: JSON.stringify(parseSpec(source)), source } : { fileName, contents: source };
             response.setHeader("Content-Type", "application/json");
-            response.end(JSON.stringify({ fileName: path.relative(repositoryDirectory, reference), contents }));
+            response.end(JSON.stringify(body));
           } catch (error) {
             response.statusCode = error.code === "ENOENT" ? 404 : error instanceof SyntaxError ? 422 : 500;
             response.end(error instanceof Error ? error.message : String(error));
