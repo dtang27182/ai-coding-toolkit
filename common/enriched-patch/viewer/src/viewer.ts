@@ -22,7 +22,7 @@ import {
 import type { DiffElement, DiffFile, EnrichedPatch } from "./types.ts";
 
 export function mountEnrichedPatchViewer(host: HTMLElement, options: { loadDefault?: boolean; expansionStorageKey?: string; hideTagsByDefault?: boolean } = {}): {
-  loadEnrichedPatch(value: unknown, name: string, preserveView?: boolean): void;
+  loadEnrichedPatch(value: unknown, name: string, preserveView?: boolean, repositoryUrl?: string): void;
   showElement(id: string, file?: string): boolean;
   showFile(file: string): boolean;
 } {
@@ -42,6 +42,7 @@ export function mountEnrichedPatchViewer(host: HTMLElement, options: { loadDefau
   let index = examplePatch;
   let files = parsePatch(index.patch);
   let fileName = "bundled-example.enriched-patch.json";
+  let repositoryUrl: string | undefined;
   let selectedId = initialSelection(index);
   const fileScrollPositions = new Map<string, { top: number; left: number }>();
   let showOriginal = false;
@@ -99,6 +100,38 @@ export function mountEnrichedPatchViewer(host: HTMLElement, options: { loadDefau
 
   function elementPath(element: DiffElement): string {
     return element.kind === "file" ? element.name : element.locations[0].file;
+  }
+
+  function renderVSCodeLink(element: DiffElement): string {
+    if (repositoryUrl === undefined) return "";
+
+    let target;
+    if (element.kind === "file") {
+      const file = files.find((candidate) => candidate.path === element.name)!;
+      if (file.newPath !== null) {
+        let line = 1;
+        let changed = false;
+        for (const row of file.rows) {
+          if (row.kind !== "context") changed = true;
+          if (row.newLine !== undefined) {
+            line = row.newLine;
+            if (changed) break;
+          }
+        }
+        target = { file: file.newPath, line };
+      }
+    } else {
+      const location = element.locations.find((location) => location.newLines !== null);
+      if (location?.newLines != null) {
+        target = { file: location.file, line: location.newLines[0] };
+      }
+    }
+    if (target === undefined) return "";
+
+    const { host, pathname } = new URL(target.file.split("/").map(encodeURIComponent).join("/"), repositoryUrl);
+    const href = `vscode://file${host === "" ? "" : `//${host}`}${pathname}:${target.line}:1`;
+    const label = `Open ${target.file} at line ${target.line} in VS Code`;
+    return `<a class="vscode-link" href="${escapeHtml(href)}" title="${escapeHtml(label)}" aria-label="${escapeHtml(label)}">[VSCode]</a>`;
   }
 
   function icon(kind: "directory" | DiffElement["kind"]): string {
@@ -210,6 +243,7 @@ export function mountEnrichedPatchViewer(host: HTMLElement, options: { loadDefau
                   <span class="line-stats"><span class="plus">+${stats.added}</span><span class="minus">−${stats.removed}</span></span>
                 </span>
               </button>
+              ${renderVSCodeLink(node.element)}
             </div>
             ${children}
           </div>`;
@@ -795,7 +829,7 @@ export function mountEnrichedPatchViewer(host: HTMLElement, options: { loadDefau
     }
   }
 
-  function loadEnrichedPatch(value: unknown, name: string, preserveView = false): void {
+  function loadEnrichedPatch(value: unknown, name: string, preserveView = false, sourceRepositoryUrl?: string): void {
     if (!validate(value)) {
       throw new Error(validationMessage(validate.errors));
     }
@@ -817,6 +851,7 @@ export function mountEnrichedPatchViewer(host: HTMLElement, options: { loadDefau
     index = value;
     files = parsedFiles;
     fileName = name;
+    repositoryUrl = sourceRepositoryUrl;
     showOriginal = false;
     revealedChanges = new Set();
     if (!preserveView) mismatchOnly = false;

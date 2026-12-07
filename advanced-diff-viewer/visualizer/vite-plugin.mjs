@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { watch } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import path from "node:path";
+import { pathToFileURL } from "node:url";
 
 import { advancedDiffExcludedPaths, generateAdvancedEnrichedPatch } from "../generate-enriched-patch.mjs";
 
@@ -39,6 +40,7 @@ export function advancedDiffViewerPlugin(repositoryDirectory, watchGit = watch) 
   let watchVersion = 0;
   let closed = false;
   let excludedPaths;
+  let repositoryUrl;
 
   function notify() {
     if (!closed) server.ws.send("advanced-diff:update", { version: status.version });
@@ -59,6 +61,7 @@ export function advancedDiffViewerPlugin(repositoryDirectory, watchGit = watch) 
               lastReady = {
                 fileName: path.relative(repositoryDirectory, outputFile),
                 contents: await readFile(outputFile, "utf8"),
+                repositoryUrl,
               };
               status = { state: "ready", version: ++version, ...lastReady };
             }
@@ -143,6 +146,7 @@ export function advancedDiffViewerPlugin(repositoryDirectory, watchGit = watch) 
     name: "advanced-enriched-patch",
     async configureServer(viteServer) {
       server = viteServer;
+      repositoryUrl = pathToFileURL(path.join(git(repositoryDirectory, ["rev-parse", "--show-toplevel"]), path.sep)).href;
       excludedPaths = await advancedDiffExcludedPaths(repositoryDirectory);
       server.watcher.add(repositoryDirectory);
       for (const event of ["add", "change", "unlink"]) {

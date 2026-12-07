@@ -57,6 +57,7 @@ export async function generateFullContextPatch(outputPath, workingDirectory = pr
     );
     await runGit(["add", "-A", "--", ".", ...unignoredPaths.map((file) => `:(exclude,literal)${file}`)], repositoryDirectory, environment);
     const patch = await runGit([
+      "-c", "core.quotePath=false",
       "diff",
       "--cached",
       "--no-ext-diff",

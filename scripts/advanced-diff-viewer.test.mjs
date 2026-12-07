@@ -74,7 +74,7 @@ function nextUpdate(updates, afterVersion) {
 }
 
 test("generates a repeatable enriched patch for current changes without indexing its own output", async (t) => {
-  const repositoryDirectory = await realpath(await mkdtemp(path.join(os.tmpdir(), "advanced-diff-viewer-")));
+  const repositoryDirectory = await realpath(await mkdtemp(path.join(os.tmpdir(), "advanced diff #%-")));
   let server;
   t.after(async () => {
     if (server !== undefined) await server.close();
@@ -93,7 +93,7 @@ test("generates a repeatable enriched patch for current changes without indexing
   await writeFile(path.join(repositoryDirectory, "staged.ts"), "export const staged = 2;\n");
   git(repositoryDirectory, ["add", "staged.ts"]);
   await unlink(path.join(repositoryDirectory, "deleted.ts"));
-  await writeFile(path.join(repositoryDirectory, "new.ts"), "export const added = true;\n");
+  await writeFile(path.join(repositoryDirectory, "new 漢.ts"), "export const added = true;\n");
   const indexBefore = git(repositoryDirectory, ["ls-files", "--stage"]);
 
   const firstRun = spawnSync(process.execPath, [generatorPath, repositoryDirectory], { encoding: "utf8" });
@@ -109,7 +109,7 @@ test("generates a repeatable enriched patch for current changes without indexing
   const indexedFiles = Object.values(index.elements)
     .filter((element) => element.kind === "file")
     .map((element) => element.name);
-  assert.deepEqual(indexedFiles, ["changed.ts", "deleted.ts", "new.ts", "staged.ts"]);
+  assert.deepEqual(indexedFiles, ["changed.ts", "deleted.ts", "new 漢.ts", "staged.ts"]);
   assert.doesNotMatch(index.patch, /adv-diff\/enriched-patch\.json/);
   const originalDirectory = process.cwd();
   process.chdir(repositoryDirectory);
@@ -122,6 +122,7 @@ test("generates a repeatable enriched patch for current changes without indexing
     assert.equal(response.state, "ready");
     assert.equal(response.fileName, "adv-diff/enriched-patch.json");
     assert.equal(response.contents, firstOutput);
+    assert.equal(response.repositoryUrl, pathToFileURL(`${repositoryDirectory}${path.sep}`).href);
   } finally {
     process.chdir(originalDirectory);
   }

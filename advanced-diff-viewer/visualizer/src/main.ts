@@ -7,6 +7,7 @@ interface EnrichedPatchResponse {
   version: number;
   fileName?: string;
   contents?: string;
+  repositoryUrl?: string;
   message?: string;
 }
 
@@ -46,7 +47,7 @@ function applyResponse(result: EnrichedPatchResponse): void {
   version = result.version;
   spinner.hidden = true;
   if (result.state === "ready") {
-    viewer.loadEnrichedPatch(JSON.parse(result.contents!), result.fileName!, hasEnrichedPatch);
+    viewer.loadEnrichedPatch(JSON.parse(result.contents!), result.fileName!, hasEnrichedPatch, result.repositoryUrl);
     hasEnrichedPatch = true;
     viewerHost.hidden = false;
     emptyState.hidden = true;
@@ -59,7 +60,7 @@ function applyResponse(result: EnrichedPatchResponse): void {
     status.textContent = "No changes against HEAD";
   } else if (result.state === "error") {
     if (!hasEnrichedPatch && result.contents !== undefined && result.fileName !== undefined) {
-      viewer.loadEnrichedPatch(JSON.parse(result.contents), result.fileName);
+      viewer.loadEnrichedPatch(JSON.parse(result.contents), result.fileName, false, result.repositoryUrl);
       hasEnrichedPatch = true;
       viewerHost.hidden = false;
       emptyState.hidden = true;
