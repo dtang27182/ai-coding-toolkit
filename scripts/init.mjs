@@ -188,7 +188,7 @@ if (argumentError !== undefined || repoDirectory === undefined) {
     if (directoryName === "common" && selectedTool === "advanced-diff-viewer") {
       relativePaths = ["enriched-patch", "default-output-file-plugin.mjs"];
     } else if (directoryName === "common" && selectedTool === "ui-design") {
-      relativePaths = ["ui-spec", "default-output-file-plugin.mjs"];
+      relativePaths = ["ui-spec", "default-output-file-plugin.mjs", "watch-opened-json.ts"];
     } else if (directoryName === "advanced-diff-viewer") {
       relativePaths = [
         "generate-enriched-patch.mjs",

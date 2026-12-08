@@ -14,5 +14,5 @@ const repositoryDirectory = process.cwd();
 
 export default defineConfig({
   base: "./",
-  plugins: [...uiDesignManifestPlugin(repositoryDirectory, toolkitDirectory), defaultOutputFilePlugin("default-ui-diff", "/__ui-spec/default", findNewestUiDiff, repositoryDirectory, toolkitDirectory), uiDslParserPlugin()],
+  plugins: [...uiDesignManifestPlugin(repositoryDirectory, toolkitDirectory), defaultOutputFilePlugin("default-ui-diff", "/__ui-spec/default", findNewestUiDiff, repositoryDirectory, toolkitDirectory, { includeFilePath: true }), uiDslParserPlugin()],
 });

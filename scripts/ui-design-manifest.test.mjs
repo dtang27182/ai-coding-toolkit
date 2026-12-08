@@ -44,8 +44,26 @@ test("the UI design writer links all artifacts and the viewer opens available re
   ]);
   assert.equal(await findDefaultUiDesignManifest(repositoryDirectory, toolkitDirectory), manifestPath);
 
+  const handlers = new Map();
+  const updates = [];
+  const watched = [];
   let middleware;
-  uiDesignManifestPlugin(repositoryDirectory, toolkitDirectory)[1].configureServer({ middlewares: { use(handler) { middleware = handler; } } });
+  const server = {
+    watcher: {
+      add(file) { watched.push(file); },
+      on(event, handler) { handlers.set(event, handler); },
+    },
+    ws: { send(event, payload) { updates.push({ event, payload }); } },
+    middlewares: { use(handler) { middleware = handler; } },
+  };
+  const [defaultPlugin, referencesPlugin, watcherPlugin] = uiDesignManifestPlugin(repositoryDirectory, toolkitDirectory);
+  await watcherPlugin.configureServer(server);
+  defaultPlugin.configureServer(server);
+  const defaultResponse = { setHeader() {}, end(body) { this.body = body; } };
+  await middleware({ method: "GET", url: "/__ui-spec/default-manifest" }, defaultResponse, () => assert.fail("Default request was not handled"));
+  assert.equal(JSON.parse(defaultResponse.body).filePath, manifestPath);
+
+  referencesPlugin.configureServer(server);
   const requestReference = async (reference) => {
     const response = {
       statusCode: 200,
@@ -82,24 +100,24 @@ test("the UI design writer links all artifacts and the viewer opens available re
   await utimes(nextManifest, new Date(2000), new Date(2000));
   assert.equal(await findDefaultUiDesignManifest(repositoryDirectory, toolkitDirectory), nextManifest);
 
-  const handlers = new Map();
-  const updates = [];
-  const watched = [];
-  await uiDesignManifestPlugin(repositoryDirectory, toolkitDirectory)[2].configureServer({
-    watcher: {
-      add(directory) { watched.push(directory); },
-      on(event, handler) { handlers.set(event, handler); },
-    },
-    ws: { send(event, payload) { updates.push({ event, payload }); } },
-  });
-  assert.deepEqual(watched, [path.join(repositoryDirectory, "docs/plans")]);
+  const refreshedManifest = await requestReference(manifestPath);
+  assert.equal(refreshedManifest.statusCode, 200);
+  assert.deepEqual(JSON.parse(JSON.parse(refreshedManifest.body).contents), manifest);
+
+  const externalDiff = path.join(repositoryDirectory, "external.ui.diff.json");
+  assert.equal((await requestReference(externalDiff)).statusCode, 404);
+  await writeFile(externalDiff, spec);
+  assert.equal((await requestReference(externalDiff)).statusCode, 200);
+  assert.ok(watched.includes(path.join(repositoryDirectory, "docs/plans")));
+  assert.ok(watched.includes(externalDiff));
   handlers.get("change")(manifestPath);
   handlers.get("change")(oldUiDsl);
   handlers.get("unlink")(diffUiJson);
   handlers.get("change")(diffUiDsl);
+  handlers.get("add")(externalDiff);
   handlers.get("change")(path.join(repositoryDirectory, "unrelated.ui.json"));
-  assert.deepEqual(updates, [manifestPath, oldUiDsl, diffUiJson, diffUiDsl].map((file) => ({
+  assert.deepEqual(updates, [manifestPath, oldUiDsl, diffUiJson, diffUiDsl, externalDiff].map((file) => ({
     event: "ui-spec:file-change",
-    payload: { fileName: path.relative(repositoryDirectory, file) },
+    payload: { paths: [file] },
   })));
 });

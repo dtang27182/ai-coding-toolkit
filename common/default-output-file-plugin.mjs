@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
-export function defaultOutputFilePlugin(name, endpoint, findFile, repositoryDirectory, toolkitDirectory) {
+export function defaultOutputFilePlugin(name, endpoint, findFile, repositoryDirectory, toolkitDirectory, { includeFilePath = false } = {}) {
   return {
     name,
     configureServer(server) {
@@ -16,6 +16,7 @@ export function defaultOutputFilePlugin(name, endpoint, findFile, repositoryDire
               response.setHeader("Content-Type", "application/json");
               response.end(JSON.stringify({
                 fileName: path.relative(repositoryDirectory, filePath),
+                ...(includeFilePath ? { filePath } : {}),
                 contents: await readFile(filePath, "utf8"),
               }));
             }

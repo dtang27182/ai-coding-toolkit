@@ -1,22 +1,21 @@
-export type JsonFileHandle = {
+export type FileHandle = {
   kind: "file";
   getFile(): Promise<File>;
 };
 
-type JsonPickerWindow = Window & {
-  showOpenFilePicker?: (options: { types: { description: string; accept: Record<string, string[]> }[] }) => Promise<JsonFileHandle[]>;
+type FilePickerOptions = { types: { description: string; accept: Record<string, string[]> }[] };
+type FilePickerWindow = Window & {
+  showOpenFilePicker?: (options: FilePickerOptions) => Promise<FileHandle[]>;
 };
 
-export function supportsJsonFileHandles(): boolean {
-  return typeof (window as JsonPickerWindow).showOpenFilePicker === "function";
+export function supportsFileHandles(): boolean {
+  return typeof (window as FilePickerWindow).showOpenFilePicker === "function";
 }
 
-export async function pickJsonFile(): Promise<{ file: File; handle: JsonFileHandle } | undefined> {
-  const picker = window as JsonPickerWindow;
+export async function pickFile(options: FilePickerOptions): Promise<{ file: File; handle: FileHandle } | undefined> {
+  const picker = window as FilePickerWindow;
   try {
-    const [handle] = await picker.showOpenFilePicker!({
-      types: [{ description: "JSON files", accept: { "application/json": [".json"] } }],
-    });
+    const [handle] = await picker.showOpenFilePicker!(options);
     return { file: await handle.getFile(), handle };
   } catch (error) {
     if (error instanceof DOMException && error.name === "AbortError") {
@@ -27,22 +26,26 @@ export async function pickJsonFile(): Promise<{ file: File; handle: JsonFileHand
   }
 }
 
-export async function droppedJsonFile(event: DragEvent): Promise<{ file: File; handle?: JsonFileHandle } | undefined> {
+export function pickJsonFile() {
+  return pickFile({ types: [{ description: "JSON files", accept: { "application/json": [".json"] } }] });
+}
+
+export async function droppedFile(event: DragEvent): Promise<{ file: File; handle?: FileHandle } | undefined> {
   const item = event.dataTransfer?.items[0] as (DataTransferItem & {
-    getAsFileSystemHandle?: () => Promise<JsonFileHandle | { kind: string } | null>;
+    getAsFileSystemHandle?: () => Promise<FileHandle | { kind: string } | null>;
   }) | undefined;
   const fallbackFile = event.dataTransfer?.files[0];
   const handle = await item?.getAsFileSystemHandle?.();
   if (handle?.kind === "file") {
-    const fileHandle = handle as JsonFileHandle;
+    const fileHandle = handle as FileHandle;
     return { file: await fileHandle.getFile(), handle: fileHandle };
   } else if (fallbackFile !== undefined) {
     return { file: fallbackFile };
   }
 }
 
-export function watchOpenedJson(
-  handle: JsonFileHandle,
+export function watchOpenedFile(
+  handle: FileHandle,
   initialContents: string,
   onChange: (file: File, contents: string) => Promise<void>,
   onError: (error: unknown) => void,
@@ -67,3 +70,8 @@ export function watchOpenedJson(
   }, 1000);
   return () => window.clearInterval(timer);
 }
+
+export type JsonFileHandle = FileHandle;
+export const supportsJsonFileHandles = supportsFileHandles;
+export const droppedJsonFile = droppedFile;
+export const watchOpenedJson = watchOpenedFile;

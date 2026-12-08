@@ -1,5 +1,6 @@
 import type { ChangeType, Spec } from '../../parser/parser.ts'
 import exampleSpec from '../../ui-root.example.ui.json?raw'
+import { droppedFile, pickFile, supportsFileHandles, watchOpenedFile, type FileHandle } from '../../../watch-opened-json.ts'
 import { mountDslDiff } from './dsl-diff.ts'
 import { deriveModel, fieldPath, isElementGroup, pageOf, type ElementNode, type FieldNode, type Model, type StateNode } from './model.ts'
 import { connectedFields, visibleModel } from './filter.ts'
@@ -7,7 +8,7 @@ import { drawableEdges, drawableRelationships, type DrawEdge, type Layer, type S
 import { Router, bezierControls, bezierPoint, combLanes, roundedPath, separate, stub, type Point, type Port, type Rect } from './route.ts'
 import './styles.css'
 import { renderBackend, renderEdge, renderNode, renderOverview } from './inspector.ts'
-import { VIEW_TABS, manifestFiles, type ManifestTab, type ViewMode, type ViewTab } from './manifest.ts'
+import { VIEW_TABS, manifestFiles, type ManifestFile, type ManifestTab, type ViewMode, type ViewTab } from './manifest.ts'
 
 /** Direction badge and tint for each io value. */
 const IO: Record<string, [string, string]> = {
@@ -34,7 +35,7 @@ app.innerHTML = `
         <div class="review-path"><span class="file-label" data-file-name></span><span class="counts" data-spec-counts></span></div>
       </div>
       <div class="view-navigation" data-spec-tabs role="tablist" aria-label="UI design files" hidden></div>
-      <label class="open-button">Open file<input type="file" data-open hidden></label>
+      <button class="open-button" type="button" data-pick-file>Open file</button><input type="file" data-open hidden>
     </header>
     <div class="dataflow-controls" data-controls>
       <div class="mode-switch" data-mode-switch role="radiogroup" aria-label="View as">
@@ -123,21 +124,28 @@ const view = {
   manifestName: null as string | null,
 }
 
-function load(model: Model, fileName: string) {
+function load(model: Model, fileName: string, preserveView: boolean) {
+  if (preserveView) {
+    const expandedPages = new Set(view.model.pages.filter((page) => !view.collapsed.has(page.name)).map((page) => page.name))
+    view.collapsed = new Set(model.pages.filter((page) => !expandedPages.has(page.name)).map((page) => page.name))
+    if (view.selected !== null && !model.nodes.has(view.selected) && !model.backends.some((backend) => backend.id === view.selected)) view.selected = null
+  } else {
+    view.collapsed = new Set(model.pages.map((page) => page.name))
+    view.collapsedState = new Set()
+    view.collapsedFields = new Set()
+    view.selected = null
+  }
   view.model = model
-  view.collapsed = new Set(model.pages.map((p) => p.name))
-  view.collapsedState = new Set()
-  view.collapsedFields = new Set()
-  view.selected = null
+  view.hover = null
   const hasChangeTypes = [...model.elements, ...model.state, ...model.methods].some((node) => node.changeType !== undefined)
-  view.showUnchanged = !hasChangeTypes
+  if (!preserveView || unchangedButton.hidden || !hasChangeTypes) view.showUnchanged = !hasChangeTypes
   unchangedButton.hidden = !hasChangeTypes
   renderUnchangedButton()
   setFileName(fileName)
   $('[data-spec-id]').textContent = model.id
   $('[data-spec-counts]').textContent = `${model.pages.length} pages · ${model.elements.filter((e) => !isElementGroup(e.kind)).length} elements · ${model.methods.length} API methods · ${model.state.length} content-state vars · ${model.fields.length} inner fields`
   render()
-  fit()
+  if (!preserveView) fit()
   renderInspector()
 }
 
@@ -164,18 +172,19 @@ function renderModeSwitch(mode: ViewMode, doc: Doc) {
   }
 }
 
-function showDoc(doc: Doc) {
+function showDoc(doc: Doc, refresh = false) {
+  const preserveGraph = refresh && view.doc.graph?.spec === view.loadedSpec && view.doc.graph.fileName === doc.graph?.fileName
   view.doc = doc
   const mode = shownMode(doc)
   renderModeSwitch(mode, doc)
   if (mode === 'graph' && doc.graph) {
-    showSpec(doc.graph.spec, doc.graph.fileName)
+    showSpec(doc.graph.spec, doc.graph.fileName, preserveGraph)
   } else if (doc.text) {
     showText(doc.text, doc.graph?.spec.id)
   }
 }
 
-function showSpec(spec: Spec, fileName: string) {
+function showSpec(spec: Spec, fileName: string, preserveView: boolean) {
   app.classList.remove('showing-text')
   dslDiff.hidden = true
   patchViewer.toolbar.hidden = true
@@ -185,7 +194,7 @@ function showSpec(spec: Spec, fileName: string) {
   } else {
     view.loadedSpec = spec
     view.description = spec.description
-    load(deriveModel(spec), fileName)
+    load(deriveModel(spec), fileName, preserveView)
   }
 }
 
@@ -205,12 +214,12 @@ function setFileName(fileName: string) {
   fileLabel.title = fileName
 }
 
-function selectTab(key: ViewTab) {
+function selectTab(key: ViewTab, refresh = false) {
   const tab = view.tabs.find((item) => item.key === key)
   if (tab !== undefined) {
     view.activeTab = key
     renderTabs()
-    showDoc(tab.doc)
+    showDoc(tab.doc, refresh)
   }
 }
 
@@ -736,26 +745,31 @@ function parseJsonSpec(contents: string): Spec {
   return spec
 }
 
-async function readSpecFile(file: File): Promise<Spec> {
-  if (file.name.endsWith('.ui.dsl')) {
-    const response = await fetch('/__ui-spec/parse', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: await file.text() })
+async function readDoc(contents: string, fileName: string): Promise<Doc> {
+  if (fileName.endsWith('.diff') || fileName.endsWith('.patch')) {
+    return { text: { kind: 'patch', source: contents, fileName } }
+  } else if (fileName.endsWith('.ui.dsl')) {
+    const response = await fetch('/__ui-spec/parse', { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: contents })
     if (response.status === 400) {
       throw new Error(await response.text())
     } else if (!response.ok || !response.headers.get('Content-Type')?.includes('application/json')) {
       throw new Error('DSL conversion requires the UI-spec viewer server')
     } else {
-      return parseJsonSpec(await response.text())
+      return { graph: { spec: parseJsonSpec(await response.text()), fileName }, text: { kind: 'dsl', source: contents, fileName } }
     }
   } else {
-    return parseJsonSpec(await file.text())
+    return { graph: { spec: parseJsonSpec(contents), fileName } }
   }
 }
 
-async function openManifest(value: unknown, fileName: string, defaultOpen = false) {
-  const references = manifestFiles(value)
+function fetchReference(path: string) {
+  return fetch(`/__ui-spec/reference?path=${encodeURIComponent(path)}`, { cache: 'no-store' })
+}
+
+async function readManifestTabs(references: ManifestFile[]): Promise<OpenTab[]> {
   const files = new Map<ManifestTab, { fileName: string; contents: string; source?: string }>()
   await Promise.all(references.map(async (reference) => {
-    const response = await fetch(`/__ui-spec/reference?path=${encodeURIComponent(reference.path)}`)
+    const response = await fetchReference(reference.path)
     if (response.status === 404) {
       return
     } else if (!response.ok) {
@@ -765,7 +779,7 @@ async function openManifest(value: unknown, fileName: string, defaultOpen = fals
     }
   }))
   if (files.size === 0) throw new Error('UI design manifest has no available UI files')
-  const tabs = VIEW_TABS.map((tab): OpenTab => {
+  return VIEW_TABS.map((tab): OpenTab => {
     const graph = files.get(tab.graph)
     const text = files.get(tab.text)
     const textSource = tab.text === 'diffUiDsl' ? text?.contents : text?.source
@@ -778,63 +792,127 @@ async function openManifest(value: unknown, fileName: string, defaultOpen = fals
       },
     }
   }).filter((tab) => tab.doc.graph !== undefined || tab.doc.text !== undefined)
-  if (!defaultOpen || !openedManually) {
-    const activeTab = view.manifestName === fileName && tabs.some((tab) => tab.key === view.activeTab)
-      ? view.activeTab! : (tabs.find((tab) => tab.key === 'diff') ?? tabs[0]).key
-    view.tabs = tabs
-    view.manifestName = fileName
-    selectTab(activeTab)
-    showStatus(null)
-  }
 }
 
-async function loadFile(file: File, fileName = file.name) {
+interface OpenFile {
+  fileName: string
+  filePath?: string
+  read: () => Promise<string>
+  references: string[]
+}
+
+let openedFile: OpenFile | undefined
+let displayedFile: OpenFile | undefined
+let stopWatchingFile: (() => void) | undefined
+let loadRequest = 0
+let defaultRequest = 0
+
+const isManifest = (fileName: string) => fileName.endsWith('ui-design-manifest.json')
+const fileError = (fileName: string, error: unknown) => showStatus(`${fileName}: ${error instanceof Error ? error.message : String(error)}`)
+
+async function loadFile(file: OpenFile, contents?: string) {
+  const request = ++loadRequest
+  const current = () => file === openedFile && request === loadRequest
   try {
-    if (file.name.endsWith('ui-design-manifest.json')) {
-      await openManifest(JSON.parse(await file.text()), fileName)
-    } else {
-      let doc: Doc
-      if (file.name.endsWith('.diff') || file.name.endsWith('.patch')) {
-        doc = { text: { kind: 'patch', source: await file.text(), fileName } }
-      } else if (file.name.endsWith('.ui.dsl')) {
-        doc = { graph: { spec: await readSpecFile(file), fileName }, text: { kind: 'dsl', source: await file.text(), fileName } }
-      } else {
-        doc = { graph: { spec: await readSpecFile(file), fileName } }
+    const source = contents ?? await file.read()
+    if (!current()) return
+    const refresh = displayedFile === file
+    if (isManifest(file.fileName)) {
+      const references = manifestFiles(JSON.parse(source))
+      file.references = references.map((reference) => reference.path)
+      const tabs = await readManifestTabs(references)
+      if (current()) {
+        const activeTab = refresh && tabs.some((tab) => tab.key === view.activeTab)
+          ? view.activeTab! : (tabs.find((tab) => tab.key === 'diff') ?? tabs[0]).key
+        view.tabs = tabs
+        view.manifestName = file.fileName
+        selectTab(activeTab, refresh && activeTab === view.activeTab)
       }
-      view.tabs = []
-      view.activeTab = null
-      view.manifestName = null
-      renderTabs()
-      showDoc(doc)
+    } else {
+      const doc = await readDoc(source, file.fileName)
+      if (current()) {
+        view.tabs = []
+        view.activeTab = null
+        view.manifestName = null
+        renderTabs()
+        showDoc(doc, refresh)
+      }
+    }
+    if (current()) {
+      displayedFile = file
       showStatus(null)
     }
   } catch (error) {
-    showStatus(`${fileName}: ${error instanceof Error ? error.message : String(error)}`)
+    if (current()) fileError(file.fileName, error)
   }
 }
 
-let openedManually = false
+async function openLocalFile(file: File, handle?: FileHandle) {
+  stopWatchingFile?.()
+  stopWatchingFile = undefined
+  const snapshot = file.text()
+  const opened: OpenFile = {
+    fileName: file.name,
+    read: handle === undefined ? () => snapshot : async () => (await handle.getFile()).text(),
+    references: [],
+  }
+  openedFile = opened
+  try {
+    const contents = await snapshot
+    if (openedFile === opened) {
+      if (handle !== undefined) {
+        stopWatchingFile = watchOpenedFile(handle, contents, async (_file, updated) => {
+          if (openedFile === opened) await loadFile(opened, updated)
+        }, (error) => {
+          if (openedFile === opened) fileError(file.name, error)
+        })
+      }
+      await loadFile(opened, contents)
+    }
+  } catch (error) {
+    if (openedFile === opened) fileError(file.name, error)
+  }
+}
 
 async function openDefaultFile() {
+  const previous = openedFile
+  const request = ++defaultRequest
+  const current = () => openedFile === previous && request === defaultRequest
   try {
-    const manifestResponse = await fetch('/__ui-spec/default-manifest')
-    if (manifestResponse.ok && manifestResponse.status !== 204 && manifestResponse.headers.get('Content-Type')?.includes('application/json')) {
-      const manifest = await manifestResponse.json() as { fileName: string; contents: string }
-      if (!openedManually) await openManifest(JSON.parse(manifest.contents), manifest.fileName, true)
-    } else {
-      const response = await fetch('/__ui-spec/default')
+    const endpoints = previous === undefined ? ['/__ui-spec/default-manifest', '/__ui-spec/default'] : ['/__ui-spec/default-manifest']
+    for (const endpoint of endpoints) {
+      const response = await fetch(endpoint, { cache: 'no-store' })
       if (response.ok && response.status !== 204 && response.headers.get('Content-Type')?.includes('application/json')) {
-        const defaultFile = await response.json() as { fileName: string; contents: string }
-        if (!openedManually) await loadFile(new File([defaultFile.contents], defaultFile.fileName, { type: 'application/json' }), defaultFile.fileName)
+        const { fileName, filePath, contents } = await response.json() as { fileName: string; filePath: string; contents: string }
+        if (current()) {
+          const file: OpenFile = {
+            fileName,
+            filePath,
+            read: async () => {
+              const reference = await fetchReference(filePath)
+              if (!reference.ok) throw new Error(await reference.text())
+              return (await reference.json() as { contents: string }).contents
+            },
+            references: [],
+          }
+          openedFile = file
+          await loadFile(file, contents)
+        }
+        break
       }
     }
   } catch (error) {
-    showStatus(`Could not open default UI design: ${error instanceof Error ? error.message : String(error)}`)
+    if (current()) fileError('Could not open default UI design', error)
   }
 }
 
-import.meta.hot?.on('ui-spec:file-change', () => {
-  if (!openedManually) void openDefaultFile()
+import.meta.hot?.on('ui-spec:file-change', ({ paths }: { paths: string[] }) => {
+  const file = openedFile
+  if (file === undefined || (file.filePath !== undefined && !isManifest(file.fileName) && paths.some(isManifest))) {
+    void openDefaultFile()
+  } else if (paths.some((path) => path === file.filePath || file.references.includes(path))) {
+    void loadFile(file)
+  }
 })
 
 $<HTMLElement>('[data-spec-tabs]').addEventListener('click', (event) => {
@@ -850,24 +928,35 @@ $<HTMLElement>('[data-mode-switch]').addEventListener('click', (event) => {
   }
 })
 
-$<HTMLInputElement>('[data-open]').addEventListener('change', (event) => {
-  const input = event.target as HTMLInputElement
-  if (input.files?.[0]) {
-    openedManually = true
-    void loadFile(input.files[0])
+const fileInput = $<HTMLInputElement>('[data-open]')
+$<HTMLButtonElement>('[data-pick-file]').addEventListener('click', async () => {
+  if (supportsFileHandles()) {
+    try {
+      const picked = await pickFile({ types: [{ description: 'UI design files', accept: { 'application/json': ['.json'], 'text/plain': ['.dsl', '.diff', '.patch'] } }] })
+      if (picked !== undefined) await openLocalFile(picked.file, picked.handle)
+    } catch (error) {
+      if (error instanceof DOMException && error.name === 'SecurityError') fileInput.click()
+      else fileError('Could not open file', error)
+    }
+  } else {
+    fileInput.click()
   }
-  input.value = ''
+})
+fileInput.addEventListener('change', () => {
+  if (fileInput.files?.[0]) void openLocalFile(fileInput.files[0])
+  fileInput.value = ''
 })
 const dropOverlay = $<HTMLDivElement>('[data-drop]')
 canvas.addEventListener('dragover', (event) => { event.preventDefault(); dropOverlay.hidden = false })
 canvas.addEventListener('dragleave', (event) => { if (!canvas.contains(event.relatedTarget as Node | null)) dropOverlay.hidden = true })
-canvas.addEventListener('drop', (event) => {
+canvas.addEventListener('drop', async (event) => {
   event.preventDefault()
   dropOverlay.hidden = true
-  const file = event.dataTransfer?.files[0]
-  if (file) {
-    openedManually = true
-    void loadFile(file)
+  try {
+    const dropped = await droppedFile(event)
+    if (dropped !== undefined) await openLocalFile(dropped.file, dropped.handle)
+  } catch (error) {
+    fileError('Could not open dropped file', error)
   }
 })
 
