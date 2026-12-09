@@ -1,6 +1,7 @@
-import { readFile, readdir, stat } from "node:fs/promises";
+import { spawnSync } from "node:child_process";
+import { readFile, readdir, realpath, stat } from "node:fs/promises";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 import { defineConfig } from "vite";
 
@@ -43,10 +44,16 @@ async function findDefaultRichDiff(repository, toolkit) {
   return (await newestRichDiff(path.resolve(repository, config.outputDirectory)))?.path;
 }
 
+function gitRoot(directory) {
+  const result = spawnSync("git", ["rev-parse", "--show-toplevel"], { cwd: directory, encoding: "utf8" });
+  return result.status === 0 ? result.stdout.replace(/\r?\n$/, "") : undefined;
+}
+
 function richDiffReferencesPlugin() {
   return {
     name: "rich-diff-references",
     configureServer(server) {
+      const repositoryRoot = gitRoot(repositoryDirectory);
       server.middlewares.use(async (request, response, next) => {
         const url = new URL(request.url ?? "", "http://localhost");
         if (request.method === "GET" && url.pathname === "/__rich-diff/reference") {
@@ -60,8 +67,16 @@ function richDiffReferencesPlugin() {
             response.end("Invalid rich-diff reference");
           } else {
             try {
+              const contents = await readFile(reference, "utf8");
+              if (
+                repositoryRoot !== undefined &&
+                reference.endsWith(".enriched-patch.json") &&
+                gitRoot(path.dirname(await realpath(reference))) === repositoryRoot
+              ) {
+                response.setHeader("X-Repository-Url", pathToFileURL(path.join(repositoryRoot, path.sep)).href);
+              }
               response.setHeader("Content-Type", "application/json");
-              response.end(await readFile(reference, "utf8"));
+              response.end(contents);
             } catch (error) {
               response.statusCode = error.code === "ENOENT" ? 404 : 500;
               response.end(error instanceof Error ? error.message : String(error));

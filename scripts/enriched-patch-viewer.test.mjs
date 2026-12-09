@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { mkdir, mkdtemp, readFile, rm, utimes, writeFile } from "node:fs/promises";
+import { execFileSync } from "node:child_process";
+import { mkdir, mkdtemp, readFile, realpath, rm, utimes, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -40,7 +41,8 @@ async function pluginResponse(plugin, url) {
   await plugin.configureServer({ middlewares: { use(handler) { middleware = handler; } } });
   const response = {
     statusCode: 200,
-    setHeader() {},
+    headers: new Map(),
+    setHeader(name, value) { this.headers.set(name, value); },
     end(body) { this.body = body; },
   };
   await middleware({ method: "GET", url }, response, () => {
@@ -402,17 +404,19 @@ test("maps changed rows to their owning change and leaves hidden rows out of lin
 test("the enrich-diff viewer loads both files through the newest Rich Diff manifest", async (t) => {
   const directory = await mkdtemp(path.join(os.tmpdir(), "enriched-patch-"));
   t.after(() => rm(directory, { recursive: true, force: true }));
-  const repositoryDirectory = path.join(directory, "repository");
+  const repositoryDirectory = path.join(await realpath(directory), "repository #");
   const config = JSON.parse(await readFile(path.join(toolkitDirectory, "config.json"), "utf8"));
   const outputDirectory = path.join(repositoryDirectory, config.outputDirectory, "feature");
   await mkdir(outputDirectory, { recursive: true });
+  execFileSync("git", ["init", "--quiet"], { cwd: repositoryDirectory });
   const older = path.join(outputDirectory, "older.rich-diff.json");
   const newer = path.join(outputDirectory, "newer.rich-diff.json");
-  const enrichedPatch = path.join(directory, "patches", "feature.enriched-patch.json");
+  const enrichedPatch = path.join(outputDirectory, "feature.enriched-patch.json");
+  const outsidePatch = path.join(directory, "outside.enriched-patch.json");
   const implDataflow = path.join(directory, "diagrams", "feature.cr.impl-dataflow.json");
-  await mkdir(path.dirname(enrichedPatch));
   await mkdir(path.dirname(implDataflow));
   await writeFile(enrichedPatch, '{"patch":"example"}');
+  await writeFile(outsidePatch, '{"patch":"outside"}');
   await writeFile(implDataflow, '{"stage":"code-review"}');
   await writeFile(older, "{}");
   const manifest = { enrichedPatch, implDataflow };
@@ -426,7 +430,12 @@ test("the enrich-diff viewer loads both files through the newest Rich Diff manif
   assert.equal(defaultResponse.statusCode, 200);
   assert.equal(JSON.parse(defaultResponse.body).fileName, path.relative(repositoryDirectory, newer));
   assert.deepEqual(JSON.parse(JSON.parse(defaultResponse.body).contents), manifest);
-  assert.equal((await pluginResponse(plugins[1], `/__rich-diff/reference?path=${encodeURIComponent(enrichedPatch)}`)).body, '{"patch":"example"}');
+  const patchResponse = await pluginResponse(plugins[1], `/__rich-diff/reference?path=${encodeURIComponent(enrichedPatch)}`);
+  assert.equal(patchResponse.body, '{"patch":"example"}');
+  assert.equal(patchResponse.headers.get("X-Repository-Url"), pathToFileURL(`${repositoryDirectory}${path.sep}`).href);
+  const outsideResponse = await pluginResponse(plugins[1], `/__rich-diff/reference?path=${encodeURIComponent(outsidePatch)}`);
+  assert.equal(outsideResponse.body, '{"patch":"outside"}');
+  assert.equal(outsideResponse.headers.has("X-Repository-Url"), false);
   assert.equal((await pluginResponse(plugins[1], `/__rich-diff/reference?path=${encodeURIComponent(implDataflow)}`)).body, '{"stage":"code-review"}');
   assert.equal((await pluginResponse(plugins[1], `/__rich-diff/reference?path=${encodeURIComponent(path.join(directory, "diagrams", "feature.cr.sys-dataflow.json"))}`)).statusCode, 400);
   assert.equal((await pluginResponse(plugins[1], "/__rich-diff/reference?path=relative.json")).statusCode, 400);

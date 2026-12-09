@@ -109,10 +109,10 @@ function syncHeader(): void {
   }
 }
 
-async function fetchReference(reference: string): Promise<unknown> {
+async function fetchReference(reference: string): Promise<{ value: unknown; repositoryUrl?: string }> {
   const response = await fetch(`/__rich-diff/reference?path=${encodeURIComponent(reference)}`);
   if (!response.ok) throw new Error(`Could not load ${reference}: HTTP ${response.status}`);
-  return response.json();
+  return { value: await response.json(), repositoryUrl: response.headers.get("X-Repository-Url") ?? undefined };
 }
 
 async function openRichDiff(value: unknown, name: string): Promise<void> {
@@ -122,8 +122,8 @@ async function openRichDiff(value: unknown, name: string): Promise<void> {
       fetchReference(references.enrichedPatch),
       fetchReference(references.implDataflow),
     ]);
-    diffViewer.loadEnrichedPatch(enrichedPatch, references.enrichedPatch);
-    implementationFile = { value: implDataflow, name: references.implDataflow };
+    diffViewer.loadEnrichedPatch(enrichedPatch.value, references.enrichedPatch, false, enrichedPatch.repositoryUrl);
+    implementationFile = { value: implDataflow.value, name: references.implDataflow };
     implementationFrame.contentWindow?.postMessage({ type: "load-impl-dataflow", ...implementationFile }, location.origin);
     manifestName = name;
     manifestError = undefined;
