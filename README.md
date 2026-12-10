@@ -68,6 +68,15 @@ Use `$ui-design` with a UI mockup you provide and an existing codebase to produc
 npm run install:ui-design -- /path/to/code-repo
 ```
 
+To build the uploadable skill for Claude Desktop Chat or Cowork, run these commands from this checkout.
+
+```sh
+npm install
+npm run package:ui-design
+```
+
+This writes `ui-design.zip` in the current directory. To use another existing directory, run `npm run package:ui-design -- /path/to/directory`. Upload the ZIP through **Plugins → Add → Upload plugin**, or **Customize → Skills → + → Create skill → Upload a skill** if your sidebar shows Customize. Enable the skill and provide a mockup plus the relevant source files in Chat or a shared project folder in Cowork. The ZIP bundles the parser and its dependencies. The skill uses Node.js and Git in Claude’s code execution environment. [Claude skill installation guide](https://support.claude.com/en/articles/12512180-use-skills-in-claude)
+
 Parse a spec to `.ui.json` and open the viewer with:
 
 ```sh

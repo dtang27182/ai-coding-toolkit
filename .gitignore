@@ -12,3 +12,4 @@ adv-diff/*
 Claude\ outputs/*
 common/ui-spec/viewer/dist/
 common/ui-spec/vscode-extension/*.vsix
+/ui-design.zip

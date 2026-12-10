@@ -10,6 +10,7 @@
     "install:enrich-diff": "node scripts/init.mjs --agent codex --tool enrich-diff",
     "install:adv-diff": "node scripts/init.mjs --agent codex --tool advanced-diff-viewer",
     "install:ui-design": "node scripts/init.mjs --agent codex --tool ui-design",
+    "package:ui-design": "node scripts/init.mjs --agent claude-desktop --tool ui-design",
     "adv-diff": "vite advanced-diff-viewer/visualizer",
     "hld-visualizer": "vite common/hld/visualizer",
     "diff-visualizer": "vite enrich-diff/visualizer",
@@ -22,6 +23,8 @@
     "ajv": "8.20.0"
   },
   "devDependencies": {
+    "@oxc-parser/binding-wasm32-wasip1": "0.154.0",
+    "fflate": "0.8.2",
     "rolldown": "1.2.14",
     "typescript": "^7.0.2",
     "vite": "^8.3.0"

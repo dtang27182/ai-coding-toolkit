@@ -46,7 +46,7 @@ for (let argumentIndex = 0; argumentIndex < inputArguments.length; ) {
   }
 }
 
-const supportedAgents = ["codex", "claude"];
+const supportedAgents = ["codex", "claude", "claude-desktop"];
 const supportedTools = ["feature-design", "impl-design", "enrich-diff", "advanced-diff-viewer", "ui-design"];
 const toolNames = selectedTool === undefined ? supportedTools : [selectedTool];
 const relativeOutputDirectory = path.normalize(outputDirectory);
@@ -151,11 +151,16 @@ async function installRootCommands() {
   }
 }
 
+if (repoDirectory === undefined && agentNames.includes("claude-desktop")) {
+  repoDirectory = process.cwd();
+}
+
 if (argumentError !== undefined || repoDirectory === undefined) {
   console.error(argumentError ?? "Target repository path is required.");
   console.error(
     `Usage: node scripts/init.mjs <target-repo> [--agent <codex|claude|codex,claude>] [--tool <${supportedTools.join("|")}>] [--output-dir <relative-directory>]`
   );
+  console.error("       node scripts/init.mjs [zip-directory] --agent claude-desktop --tool ui-design [--output-dir <relative-directory>]");
   process.exitCode = 1;
 } else if (agentNames.some((agentName) => !supportedAgents.includes(agentName))) {
   console.error(`Unsupported agent: ${agentNames.join(",")}`);
@@ -165,6 +170,9 @@ if (argumentError !== undefined || repoDirectory === undefined) {
   process.exitCode = 1;
 } else if (!outputIsRepoSubdirectory) {
   console.error("Output directory must be a relative directory under the repository root.");
+  process.exitCode = 1;
+} else if (agentNames.includes("claude-desktop") && (agentNames.length !== 1 || selectedTool !== "ui-design")) {
+  console.error("To build the Claude Desktop ZIP, use --agent claude-desktop --tool ui-design.");
   process.exitCode = 1;
 } else {
   if (!(await stat(repoDirectory)).isDirectory()) {
@@ -180,6 +188,15 @@ if (argumentError !== undefined || repoDirectory === undefined) {
     }
   }
   repoDirectory = await realpath(repoDirectory);
+  if (agentNames.includes("claude-desktop")) {
+    const { packageUiDesign } = await import("../adapters/claude-desktop.mjs");
+    await packageUiDesign(toolkitDirectory, repoDirectory, relativeOutputDirectory.split(path.sep).join("/"));
+  } else {
+    await installRepository();
+  }
+}
+
+async function installRepository() {
   const installedToolkitDirectory = path.join(repoDirectory, "ai-coding-toolkit");
   const outputPath = path.resolve(repoDirectory, relativeOutputDirectory);
   const installedDirectories = [...toolNames, "common", "node_modules"];

@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
+import { unzipSync } from "fflate";
 
 const toolkitDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 
@@ -20,6 +21,77 @@ async function createRepository(t) {
   t.after(() => rm(directory, { recursive: true, force: true }));
   return directory;
 }
+
+test("packages a standalone ui-design skill for Claude Desktop", async (t) => {
+  const destination = await realpath(await createRepository(t));
+  const result = install([destination, "--agent", "claude-desktop", "--tool", "ui-design", "--output-dir", "designs"]);
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(await readdir(destination), ["ui-design.zip"]);
+
+  const extracted = await createRepository(t);
+  const files = unzipSync(await readFile(path.join(destination, "ui-design.zip")));
+  for (const [name, contents] of Object.entries(files)) {
+    assert.ok(name.startsWith("ui-design/"));
+    if (!name.endsWith("/")) {
+      const target = path.join(extracted, name);
+      await mkdir(path.dirname(target), { recursive: true });
+      await writeFile(target, contents);
+    }
+  }
+  const skillDirectory = path.join(extracted, "ui-design");
+  const skill = await readFile(path.join(skillDirectory, "SKILL.md"), "utf8");
+  assert.match(skill, /^---\nname: ui-design\n/);
+  assert.doesNotMatch(skill, /ai-coding-toolkit\//);
+  for (const [, resource] of skill.matchAll(/"\$SKILL_DIR"\/([^\s`]+)/g)) {
+    assert.ok((await lstat(path.join(skillDirectory, resource))).isFile(), resource);
+  }
+  assert.deepEqual(JSON.parse(await readFile(path.join(skillDirectory, "config.json"), "utf8")), { outputDirectory: "designs" });
+
+  const example = await readFile(path.join(skillDirectory, "common/ui-spec/ui-root.example.ui.dsl"), "utf8");
+  const expected = JSON.parse(await readFile(path.join(toolkitDirectory, "common/ui-spec/ui-root.example.ui.json"), "utf8"));
+  await writeFile(path.join(destination, "feature.old.ui.dsl"), example);
+  await writeFile(path.join(destination, "feature.new.ui.dsl"), example.replace("'none'", "'open_ai'"));
+  function run(script, ...args) {
+    const result = spawnSync(process.execPath, [path.join(skillDirectory, script), ...args], { cwd: destination, encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    return result.stdout;
+  }
+  assert.deepEqual(JSON.parse(run("common/ui-spec/parser/parse-spec.mjs", "feature.old.ui.dsl")), expected);
+  run("common/ui-spec/parser/parse-spec.mjs", "feature.new.ui.dsl", "feature.diff.ui.json");
+  run("common/ui-spec/diff-ui-spec.mjs", "feature.old.ui.dsl", "feature.new.ui.dsl", "feature.ui.diff");
+  assert.match(await readFile(path.join(destination, "feature.ui.diff"), "utf8"), /^\+.*'open_ai'/m);
+  run("generate/write-ui-design-manifest.mjs", "feature.old.ui.dsl");
+  const manifest = JSON.parse(await readFile(path.join(destination, "ui-design-manifest.json"), "utf8"));
+  assert.deepEqual(manifest, {
+    oldUiDsl: path.join(destination, "feature.old.ui.dsl"),
+    newUiDsl: path.join(destination, "feature.new.ui.dsl"),
+    diffUiJson: path.join(destination, "feature.diff.ui.json"),
+    diffUiDsl: path.join(destination, "feature.ui.diff"),
+  });
+});
+
+test("writes the Claude Desktop ZIP in the current directory by default", async (t) => {
+  const directory = await createRepository(t);
+  const result = spawnSync(process.execPath, [
+    path.join(toolkitDirectory, "scripts/init.mjs"), "--agent", "claude-desktop", "--tool", "ui-design",
+  ], { cwd: directory, encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
+  assert.deepEqual(await readdir(directory), ["ui-design.zip"]);
+});
+
+test("rejects unsupported Claude Desktop packages before writing files", async (t) => {
+  const destination = await createRepository(t);
+  for (const args of [
+    ["--agent", "claude-desktop"],
+    ["--agent", "claude-desktop", "--tool", "feature-design"],
+    ["--agent", "codex,claude-desktop", "--tool", "ui-design"],
+  ]) {
+    const result = install([destination, ...args]);
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /--agent claude-desktop --tool ui-design/);
+    assert.deepEqual(await readdir(destination), []);
+  }
+});
 
 test("reports missing toolkit dependencies before modifying the target", async (t) => {
   const sourceDirectory = await createRepository(t);
@@ -39,6 +111,7 @@ test("reports missing toolkit dependencies before modifying the target", async (
     [repoDirectory, "--tool", "enrich-diff"],
     [repoDirectory, "--tool", "advanced-diff-viewer"],
     [repoDirectory, "--tool", "ui-design"],
+    [repoDirectory, "--agent", "claude-desktop", "--tool", "ui-design"],
   ]) {
     const result = install(argumentsList, sourceDirectory);
     assert.notEqual(result.status, 0);
