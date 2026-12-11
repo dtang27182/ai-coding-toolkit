@@ -1,6 +1,6 @@
 # Generate the Design Section
 
-Fill only the `Design` section in `<outputDirectory>/<feature>/<feature>.hld.md` using the confirmed `High Level Requirements` and current code. Apply `Design Guidelines` to the section and its artifacts. Do not use `Detailed Requirements` for design generation.
+Fill only the `Design` section in `<outputDirectory>/<feature>/<feature>.hld.md` using the confirmed `High Level Requirements` and current code. Do not use `Detailed Requirements` for design generation.
 
 ## Understand the Design Quality Criteria
 

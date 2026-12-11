@@ -282,8 +282,9 @@ test("installs impl-design independently and writes an implementation-only manif
     await readFile(path.join(toolkitDirectory, "impl-design/SKILL.md"), "utf8")
   );
   assert.match(await readFile(path.join(repoDirectory, ".claude/skills/impl-design/SKILL.md"), "utf8"), /Bash\(node ai-coding-toolkit\/common\/impl-dataflow\/\*\)/);
-  assert.equal((await lstat(path.join(repoDirectory, "ai-coding-toolkit/common/hld/define/define-requirements.md"))).isFile(), true);
-  assert.equal((await lstat(path.join(repoDirectory, "ai-coding-toolkit/common/hld/define/high-level-requirements-template.md"))).isFile(), true);
+  assert.equal((await lstat(path.join(repoDirectory, "ai-coding-toolkit/impl-design/define/define-requirements.md"))).isFile(), true);
+  assert.equal((await lstat(path.join(repoDirectory, "ai-coding-toolkit/impl-design/define/high-level-requirements-template.md"))).isFile(), true);
+  assert.equal((await lstat(path.join(repoDirectory, "ai-coding-toolkit/impl-design/generate/hld-doc-template.md"))).isFile(), true);
   await assert.rejects(lstat(path.join(repoDirectory, "ai-coding-toolkit/feature-design")), { code: "ENOENT" });
   assert.deepEqual(JSON.parse(await readFile(path.join(repoDirectory, "package.json"), "utf8")).scripts, {
     test: "existing",

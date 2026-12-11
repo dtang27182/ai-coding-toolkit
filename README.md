@@ -114,7 +114,7 @@ Start `$feature-design` at any point in a conversation about a feature. Before g
 
 `common/hld/hld-quality.md` defines qualitative guidance for generating one design. The goal is to minimize end-state complexity, then minimize change complexity wherever doing so does not increase end-state complexity.
 
-`feature-design` defines and confirms requirements, including User Journeys, then calls `feature-design/generate/gen-design.md` to fill the HLD's Design section and generate its dataflow artifacts and manifest. `impl-design` uses the same requirements workflow but generates the Implementation Dataflow directly. Shared feature requirements instructions, the HLD template, confirmation instructions, quality guidance, manifest writer, and visualizer live in `common/hld`.
+`feature-design` defines and confirms requirements, including User Journeys, then calls `feature-design/generate/gen-design.md` to fill the HLD's Design section and generate its dataflow artifacts and manifest. `impl-design` uses its own high-level requirements template covering Desired Behavior and Scope and Assumptions, then generates the Implementation Dataflow directly. Shared confirmation instructions, quality guidance, manifest writer, and visualizer live in `common/hld`.
 
 Ask the agent:
 
@@ -126,7 +126,7 @@ Use $feature-design to develop a design from our workbook-import conversation so
 
 The skill generates one design and validates its dataflow artifacts, without candidate comparison, quantitative quality evaluation, or automatic improvement iterations. All artifacts are grouped directly in `<feature>/` under the configured output directory. Requirements and clarification questions live in the HLD; there is no separate iteration summary.
 
-Use `$impl-design` for the same feature-design workflow when you want only `<feature>.impl-dataflow.json`. It traces the confirmed User Journeys and requirements through current code, writes an HLD without a System Dataflow section, and creates a manifest without `sysDataflow`. Install it alone with `npm run install:impl-design -- /path/to/code-repo`.
+Use `$impl-design` for the same feature-design workflow when you want only `<feature>.impl-dataflow.json`. It starts with requirements confirmation, derives the graph directly from the confirmed High Level Requirements and current code, writes an HLD without Design Guidelines or System Dataflow sections, and creates a manifest without `sysDataflow`. Install it alone with `npm run install:impl-design -- /path/to/code-repo`.
 
 The final artifacts are ready for human review; application implementation is a separate step.
 
